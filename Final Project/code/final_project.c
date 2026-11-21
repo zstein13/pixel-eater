@@ -1,17 +1,17 @@
-#include <stdio.h>
-#include <stdlib.h>
-#include <stdbool.h>
-#include <string.h>
-#include "pico/stdlib.h"
-#include "hardware/i2c.h"
+#include "game-lib/dots.c"
+#include "game-lib/game.h"
+#include "game-lib/pixel.c"
 #include "hardware/adc.h"
 #include "hardware/gpio.h"
+#include "hardware/i2c.h"
+#include "pico/stdlib.h"
 #include "ssd1306-lib/font.h"
-#include "ssd1306-lib/ssd1306.h"
 #include "ssd1306-lib/ssd1306.c"
-#include "game-lib/game.h"
-#include "game-lib/dots.c"
-#include "game-lib/pixel.c"
+#include "ssd1306-lib/ssd1306.h"
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 // Pin Definitions
 #define I2C_PORT PICO_DEFAULT_I2C
