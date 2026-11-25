@@ -1,15 +1,12 @@
-#include "game-lib/dots.c"
 #include "game-lib/game.h"
-#include "game-lib/pixel.c"
 #include "hardware/adc.h"
 #include "hardware/gpio.h"
 #include "hardware/i2c.h"
 #include "pico/stdlib.h"
-#include "ssd1306-lib/font.h"
-#include "ssd1306-lib/ssd1306.c"
 #include "ssd1306-lib/ssd1306.h"
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // Pin Definitions
@@ -167,7 +164,8 @@ void increaseScore() {
 
 // Scan the I2C bus and return the address found (or 0 if none)
 uint8_t scan_i2c() {
-  printf("\n=== Scanning I2C bus (SDA=GP%d/Pin6, SCL=GP%d/Pin7) ===\n", I2C_SDA, I2C_SCL);
+  printf("\n=== Scanning I2C bus (SDA=GP%d/Pin6, SCL=GP%d/Pin7) ===\n", I2C_SDA,
+         I2C_SCL);
   uint8_t found_addr = 0;
   for (int addr = 0x08; addr < 0x78; ++addr) {
     uint8_t rxdata;
@@ -179,7 +177,8 @@ uint8_t scan_i2c() {
   }
   if (found_addr == 0) {
     printf("  [!] No I2C devices responded on bus.\n");
-    printf("      Check wiring: SDA->GP4(Pin 6), SCL->GP5(Pin 7), VCC->3V3(Pin 36), GND->GND\n");
+    printf("      Check wiring: SDA->GP4(Pin 6), SCL->GP5(Pin 7), VCC->3V3(Pin "
+           "36), GND->GND\n");
   }
   printf("========================================================\n\n");
   return found_addr;

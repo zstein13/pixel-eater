@@ -1,14 +1,7 @@
+#include "game.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
-
-// Dot struct
-struct Dot {
-  int x;
-  int y;
-  bool left;
-  bool down;
-};
 
 // Generate a random dot on the screen
 struct Dot getRandomDot() {

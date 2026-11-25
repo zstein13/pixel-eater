@@ -28,11 +28,13 @@ set(CMAKE_CXX_STANDARD 17)
 pico_sdk_init()
 
 add_executable(pixel_eater
-    final_project.c
+    src/main.c
+    src/game-lib/dots.c
+    src/ssd1306-lib/ssd1306.c
 )
 
 target_include_directories(pixel_eater PRIVATE
-    ${CMAKE_CURRENT_LIST_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/src
 )
 
 target_link_libraries(pixel_eater

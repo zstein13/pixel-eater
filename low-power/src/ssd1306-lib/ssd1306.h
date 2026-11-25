@@ -206,6 +206,16 @@ void ssd1306_draw_square(ssd1306_t *p, uint32_t x, uint32_t y, uint32_t width, u
 void ssd1306_draw_empty_square(ssd1306_t *p, uint32_t x, uint32_t y, uint32_t width, uint32_t height);
 
 /**
+	@brief draw filled circle at given center with given radius
+
+	@param[in] p : instance of display
+	@param[in] xc : x position of circle center
+	@param[in] yc : y position of circle center
+	@param[in] radius : radius of circle
+*/
+void ssd1306_draw_circle(ssd1306_t *p, int xc, int yc, int radius);
+
+/**
 	@brief draw monochrome bitmap with offset
 
 	@param[in] p : instance of display
