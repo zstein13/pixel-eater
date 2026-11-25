@@ -40,12 +40,10 @@ target_include_directories(pixel_eater PRIVATE
 
 target_link_libraries(pixel_eater
     pico_stdlib
+    pico_low_power
     hardware_i2c
     hardware_adc
     hardware_gpio
 )
-
-pico_enable_stdio_usb(pixel_eater 1)
-pico_enable_stdio_uart(pixel_eater 0)
 
 pico_add_extra_outputs(pixel_eater)

@@ -2,21 +2,23 @@
 #include "hardware/adc.h"
 #include "hardware/gpio.h"
 #include "hardware/i2c.h"
+#include "pico/low_power.h"
+#include "pico/time.h"
 #include "ssd1306-lib/ssd1306.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-// Pin Definitions
+// Pin & Timing Definitions
 #define I2C_PORT PICO_DEFAULT_I2C
 #define I2C_SDA PICO_DEFAULT_I2C_SDA_PIN
 #define I2C_SCL PICO_DEFAULT_I2C_SCL_PIN
 #define PAUSE_BUTTON_PIN 15
 #define PICO_DEFAULT_LED_PIN 25
-
-// Global Variables
-bool DOWN = true;
-bool RIGHT = true;
+#define IDLE_TIMEOUT_MS 10000 // 10 s of inactivity transitions ACTIVE -> IDLE
+#define SLEEP_TIMEOUT_MS                                                       \
+  60000 // 60 s total inactivity transitions IDLE -> SLEEP
+#define BUTTON_DEBOUNCE_US 20000 // 20 ms contact-bounce lockout window
 
 // Initialize adc with the joystick pins
 void init_joyStick() {
@@ -60,19 +62,41 @@ Pixel readJoyStick() {
   return move;
 }
 
+// Debounced rising-edge detector for the active-low pause/start button.
+// Returns true on the single frame the button transitions from released to
+// pressed, preventing held presses from rapid-toggling states and ignoring
+// bounce < 20 ms.
+bool read_button_press_edge(bool *prev_stable_down,
+                            absolute_time_t *last_change_time) {
+  bool raw_down =
+      !gpio_get(PAUSE_BUTTON_PIN); // Invert because pin uses pull-up
+  absolute_time_t now = get_absolute_time();
+
+  if (raw_down != *prev_stable_down &&
+      absolute_time_diff_us(*last_change_time, now) >= BUTTON_DEBOUNCE_US) {
+    *prev_stable_down = raw_down;
+    *last_change_time = now;
+    return raw_down; // Only true on press edge (false on release edge)
+  }
+
+  return false;
+}
+
+// Format and draw the current score in the top-right header area
 void drawScore(ssd1306_t *display, int score) {
-  char formatted_score[10];
-  sprintf(formatted_score, "Score: %d", score);
-  ssd1306_draw_string(display, 75, 1, 1, formatted_score);
+  char formatted_score[12];
+  snprintf(formatted_score, sizeof(formatted_score), "Score:%d", score);
+  ssd1306_draw_string(display, 70, 1, 1, formatted_score);
 }
 
 void fill_dots(game_state_t *state) {
   // Fill the dots array with random dots
-  for (int i = 0; i < 10; i++) {
+  for (int i = 0; i < MAX_DOTS; i++) {
     state->dots[i] = getRandomDot();
   }
 }
 
+// Initialize all game state fields for a fresh session at boot
 void game_init(game_state_t *state) {
   state->screen_state = START;
   state->power_mgr = ACTIVE;
@@ -82,17 +106,15 @@ void game_init(game_state_t *state) {
   state->pause_continue = true;
 }
 
-// Draw the game screen with game name and score
+// Draw the game screen header (top 16-pixel yellow band: title, score, divider)
 void init_gameScreen(ssd1306_t *display, const game_state_t *p) {
-  // Yellow area is first 16 pixels
-  // Fill in yellow area
-  // ssd1306_clear(display);
   drawScore(display, p->score);
 
   ssd1306_draw_square(display, 0, 14, 128, 2);
   ssd1306_draw_string(display, 1, 1, 1, GAME_NAME);
 }
 
+// Clear and render the title/start menu screen
 void init_startScreen(ssd1306_t *display) {
   ssd1306_clear(display);
   ssd1306_draw_square(display, 0, 15, 128, 2);
@@ -101,6 +123,8 @@ void init_startScreen(ssd1306_t *display) {
   ssd1306_show(display);
 }
 
+// Draw the pause menu overlay (score, divider, Continue/Quit options) and flush
+// to OLED
 void init_pauseScreen(ssd1306_t *display, const game_state_t *p) {
   drawScore(display, p->score);
   ssd1306_draw_string(display, 1, 0, 1, "Paused");
@@ -116,6 +140,7 @@ void init_pauseScreen(ssd1306_t *display, const game_state_t *p) {
 void quit_game(game_state_t *game) {
   game->score = 0;
   game->screen_state = START;
+  game->pixelEater = (Pixel){.x = AVATAR_START_X, .y = AVATAR_START_Y};
   fill_dots(game);
   game->pause_continue = true;
 }
@@ -123,9 +148,6 @@ void quit_game(game_state_t *game) {
 // Draw player avatar on the screen
 void drawAvatar(ssd1306_t *display, Pixel avatar) {
   ssd1306_draw_square(display, avatar.x, avatar.y, SQUARE_SIZE, SQUARE_SIZE);
-  ssd1306_show(display);
-  sleep_ms(25);
-  ssd1306_clear(display);
 }
 
 // Check if the square has eaten a dot on the screen
@@ -159,13 +181,96 @@ int checkX(int x, int size) {
   return x;
 }
 
-// Increase the score
-// Max score is 99 due to formatting
+// Increase the score, Max score is 999 due to formatting
 int increaseScore(int score) {
-  if (score < 99) {
+  if (score < 999) {
     score++;
   }
   return score;
+}
+
+// Run one frame of the START screen: draw title prompt and begin play on button
+// press
+void start_frame(ssd1306_t *display, game_state_t *game, bool button_pressed) {
+  init_startScreen(display);
+  sleep_ms(50);
+
+  if (button_pressed) {
+    ssd1306_clear(display);
+    game->screen_state = PLAY;
+  }
+}
+
+// Run one frame of the PAUSE screen: move cursor between Continue/Quit and
+// apply selection
+void pause_frame(ssd1306_t *display, game_state_t *game, Pixel move,
+                 bool button_pressed) {
+  // Joystick up (-1) selects Continue; down (+1) selects Quit
+  if (move.y == -1) {
+    game->pause_continue = true;
+  } else if (move.y == 1) {
+    game->pause_continue = false;
+  }
+
+  // Clear buffer, draw selection dot next to active option, then draw menu text
+  ssd1306_clear(display);
+  if (game->pause_continue) {
+    ssd1306_draw_circle(display, 20, 28, 2);
+  } else {
+    ssd1306_draw_circle(display, 20, 53, 2);
+  }
+  init_pauseScreen(display, game);
+  sleep_ms(25);
+
+  // Confirm highlighted option when button is pressed
+  if (button_pressed) {
+    ssd1306_clear(display);
+    if (game->pause_continue) {
+      game->screen_state = PLAY;
+    } else {
+      quit_game(game);
+    }
+  }
+}
+
+// Run one frame of active gameplay: move avatar, update dots/score, render full
+// scene
+void play_frame(ssd1306_t *display, game_state_t *game, Pixel move,
+                bool button_pressed) {
+  // Adjust the x and y position of the avatar within screen bounds
+  game->pixelEater.x = checkX(game->pixelEater.x + move.x, SQUARE_SIZE);
+  game->pixelEater.y = checkY(game->pixelEater.y + move.y, SQUARE_SIZE);
+
+  Pixel avatar_center = {game->pixelEater.x + SQUARE_SIZE / 2,
+                         game->pixelEater.y + SQUARE_SIZE / 2};
+
+  // Update dots and check collisions
+  for (int i = 0; i < MAX_DOTS; i++) {
+    if (game->score >= 10) {
+      game->dots[i] = moveDot(game->dots[i]);
+    }
+    if (checkCollision(avatar_center, game->dots[i])) {
+      game->score = increaseScore(game->score);
+      game->dots[i] = getRandomDot();
+    }
+  }
+
+  // Render complete frame (clear -> header -> dots -> avatar -> push to OLED)
+  ssd1306_clear(display);
+  init_gameScreen(display, game);
+  for (int i = 0; i < MAX_DOTS; i++) {
+    ssd1306_draw_circle(display, game->dots[i].x, game->dots[i].y,
+                        PIXEL_RADIUS);
+  }
+  drawAvatar(display, game->pixelEater);
+  ssd1306_show(display);
+  sleep_ms(25);
+
+  // Pause game if button is pressed
+  if (button_pressed) {
+    ssd1306_clear(display);
+    game->screen_state = PAUSE;
+  }
 }
 
 // Scan the I2C bus and return the address found (or 0 if none)
@@ -202,9 +307,7 @@ int main() {
   gpio_put(PICO_DEFAULT_LED_PIN, 1);
 
   // ADC Initialisation + Joystick pins
-  // Conversion factor for the ADC
   init_joyStick();
-  const float conversion_factor = 3.3f / (1 << 12);
 
   // Initialize Button pin
   gpio_init(PAUSE_BUTTON_PIN);
@@ -242,97 +345,82 @@ int main() {
   ssd1306_init(&display, 128, 64, oled_addr, i2c_default);
   ssd1306_clear(&display);
 
-  Pixel avatar_center = {game.pixelEater.x + SQUARE_SIZE / 2,
-                         game.pixelEater.y + SQUARE_SIZE / 2};
+  // Timestamps and state for inactivity tracking and button debouncing.
+  // Initializing last_button_change to nil_time ensures the very first press is
+  // never blocked by the 20 ms debounce lockout.
+  absolute_time_t last_input_time = get_absolute_time();
+  absolute_time_t last_button_change = nil_time;
+  bool prev_button_down = false;
 
-  bool down = true;
-  bool right = true;
+  // Main superloop: polls input once per iteration and routes
+  // execution based on power_mgr (ACTIVE / IDLE / SLEEP) and screen_state.
+  while (true) {
+    // Sample joystick and button once up front so timers and frame handlers
+    // agree on the exact same input snapshot for this tick.
+    Pixel move = readJoyStick();
+    bool button_pressed =
+        read_button_press_edge(&prev_button_down, &last_button_change);
+    bool joystick_active = (move.x != 0 || move.y != 0);
+    bool has_input = joystick_active || button_pressed;
 
-  // Game Loop
-  while (game.power_mgr == ACTIVE) {
-    while (game.screen_state == START) {
-      init_startScreen(&display);
-      sleep_ms(50);
-      // Start game if button is pressed
-      if (!gpio_get(PAUSE_BUTTON_PIN)) {
-        ssd1306_clear(&display);
-        // Fill the dots array with random dots
-        // fillDots();
-        game.screen_state = PLAY;
-        sleep_ms(250);
-      }
-    }
-
-    while (game.screen_state == PAUSE) {
-      init_pauseScreen(&display, &game);
-      Pixel move = readJoyStick();
-      if (game.pause_continue) {
-        sleep_ms(25);
-        ssd1306_clear(&display);
-        ssd1306_draw_circle(&display, 20, 28, 2);
+    if (game.power_mgr == ACTIVE) {
+      // Any valid input resets the inactivity clock; otherwise check for 10 s
+      // timeout
+      if (has_input) {
+        last_input_time = get_absolute_time();
       } else {
-        ;
-        sleep_ms(25);
-        ssd1306_clear(&display);
-        ssd1306_draw_circle(&display, 20, 53, 2);
-      }
-      if (move.y == -1) {
-        game.pause_continue = true;
-      } else if (move.y == 1) {
-        game.pause_continue = false;
-      }
-
-      // Continue game or quit game if button is pressed
-      if (!gpio_get(PAUSE_BUTTON_PIN)) {
-        ssd1306_clear(&display);
-        if (game.pause_continue) {
-          game.screen_state = PLAY;
-        } else {
-          quit_game(&game);
-        }
-        sleep_ms(250);
-      }
-    }
-
-    // Game Loop
-    while (game.screen_state == PLAY) {
-      init_gameScreen(&display, &game);
-      drawAvatar(&display, game.pixelEater);
-
-      // Get movement direction from joystick
-      Pixel move = readJoyStick();
-      // Adjust the x and y position of the avatar
-      game.pixelEater.x += move.x;
-      game.pixelEater.y += move.y;
-
-      // Check if the avatar is within the screen
-      game.pixelEater.x = checkX(game.pixelEater.x, SQUARE_SIZE);
-      game.pixelEater.y = checkY(game.pixelEater.y, SQUARE_SIZE);
-
-      avatar_center.x = game.pixelEater.x + SQUARE_SIZE / 2;
-      avatar_center.y = game.pixelEater.y + SQUARE_SIZE / 2;
-
-      // Draw dots from dots array
-      for (int i = 0; i < 10; i++) {
-        // The dots move around the screen after 10 points
-        if (game.score >= 10) {
-          game.dots[i] = moveDot(game.dots[i]);
-        }
-        ssd1306_draw_circle(&display, game.dots[i].x, game.dots[i].y,
-                            PIXEL_RADIUS);
-        bool collision = checkCollision(avatar_center, game.dots[i]);
-        // If there is a collision, increase the score and replace the dot with
-        // a new one
-        if (collision) {
-          game.score = increaseScore(game.score);
-          game.dots[i] = getRandomDot();
+        int64_t inactive_ms =
+            absolute_time_diff_us(last_input_time, get_absolute_time()) / 1000;
+        if (inactive_ms >= IDLE_TIMEOUT_MS) {
+          game.power_mgr = IDLE;
+          ssd1306_poweroff(&display);
+          continue;
         }
       }
-      // Pause game if button is pressed
-      if (!gpio_get(PAUSE_BUTTON_PIN)) {
-        game.screen_state = PAUSE;
-        sleep_ms(250);
+
+      // Advance and render one frame for the active screen
+      switch (game.screen_state) {
+      case START:
+        start_frame(&display, &game, button_pressed);
+        break;
+      case PAUSE:
+        pause_frame(&display, &game, move, button_pressed);
+        break;
+      case PLAY:
+        play_frame(&display, &game, move, button_pressed);
+        break;
       }
+    } else if (game.power_mgr == IDLE) {
+      // If there is an input, enter active mode
+      if (has_input) {
+        last_input_time = get_absolute_time();
+        game.power_mgr = ACTIVE;
+        ssd1306_poweron(&display);
+        ssd1306_show(&display);
+        continue;
+      }
+
+      // Enter SLEEP mode after 60s of inactivity
+      int64_t inactive_ms =
+          absolute_time_diff_us(last_input_time, get_absolute_time()) / 1000;
+      if (inactive_ms >= SLEEP_TIMEOUT_MS) {
+        game.power_mgr = SLEEP;
+        continue;
+      }
+
+      // Poll slowly between idle checks (keeps wake latency <= 100 ms)
+      sleep_ms(40);
+    } else { // SLEEP
+      // If push button is pressed, enter active mode
+      if (button_pressed) {
+        last_input_time = get_absolute_time();
+        game.power_mgr = ACTIVE;
+        ssd1306_poweron(&display);
+        ssd1306_show(&display);
+        continue;
+      }
+
+      sleep_ms(40);
     }
   }
 }
