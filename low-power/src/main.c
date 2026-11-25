@@ -23,6 +23,8 @@ bool START_SCREEN = true;
 bool GAME = false;
 bool PAUSE = false;
 bool continue_game = true;
+bool sleep = false;
+bool SLEEP_MODE = false;
 int SCORE = 0;
 
 // Pixel Array
@@ -110,9 +112,22 @@ void init_pauseScreen(ssd1306_t display) {
 
   ssd1306_draw_string(&display, 32, 25, 1, "Continue");
   ssd1306_draw_string(&display, 32, 50, 1, "Quit");
+  ssd1306_draw_string(&display, 68, 50, 1, "Sleep");
 
   ssd1306_show(&display);
 }
+
+//
+void handle_sleep(ssd1306_t *display) {
+  if (SLEEP_MODE) {
+    ssd1306_poweron(display);
+    SLEEP_MODE = false;
+  } else {
+    ssd1306_poweroff(display);
+    SLEEP_MODE = true;
+  }
+}
+
 // Draw player avatar on the screen
 void drawAvatar(ssd1306_t display, int x, int y) {
   ssd1306_draw_square(&display, x, y, SQUARE_SIZE, SQUARE_SIZE);
@@ -263,25 +278,54 @@ int main() {
         sleep_ms(25);
         ssd1306_clear(&display);
         ssd1306_draw_circle(&display, 20, 28, 2);
-      } else {
-        ;
+      }
+      // } else {
+      // ;
+      // sleep_ms(25);
+      // ssd1306_clear(&display);
+      // ssd1306_draw_circle(&display, 20, 53, 2);
+      // }
+      // Select continue game
+      if (move.y == -1) {
+        continue_game = true;
+      }
+      // Select Quit
+      else if (move.y == 1) {
+        continue_game = false;
         sleep_ms(25);
         ssd1306_clear(&display);
         ssd1306_draw_circle(&display, 20, 53, 2);
       }
-      if (move.y == -1) {
-        continue_game = true;
-      } else if (move.y == 1) {
+      // Select sleep
+      else if (!continue_game && move.x == 1) {
         continue_game = false;
+        sleep = true;
+        sleep_ms(25);
+        ssd1306_clear(&display);
+        ssd1306_draw_circle(&display, 100, 53, 2);
+      }
+      // From sleep, select quit
+      else if (!continue_game && move.x == -1) {
+        sleep = false;
+        sleep_ms(25);
+        ssd1306_clear(&display);
+        ssd1306_draw_circle(&display, 20, 53, 2);
       }
 
       // Continue game or quit game if button is pressed
       if (!gpio_get(PAUSE_BUTTON_PIN)) {
         ssd1306_clear(&display);
+        // Select continue game
         if (continue_game) {
           GAME = true;
           PAUSE = false;
-        } else {
+        }
+        // Select sleep
+        if (sleep) {
+          handle_sleep(&display);
+        }
+        // Select quit
+        else {
           SCORE = 0;
           START_SCREEN = true;
           PAUSE = false;
@@ -316,8 +360,8 @@ int main() {
         }
         ssd1306_draw_circle(&display, dots[i].x, dots[i].y, PIXEL_RADIUS);
         bool collision = checkCollision(avatar_center, dots[i]);
-        // If there is a collision, increase the score and replace the dot with
-        // a new one
+        // If there is a collision, increase the score and replace the dot
+        // with a new one
         if (collision) {
           increaseScore();
           dots[i] = getRandomDot();
