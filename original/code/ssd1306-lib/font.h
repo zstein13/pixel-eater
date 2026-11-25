@@ -1,3 +1,5 @@
+#include <stdint.h>
+
 #ifndef _inc_font
 #define _inc_font
 
