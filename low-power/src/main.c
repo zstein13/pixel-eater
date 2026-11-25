@@ -60,10 +60,10 @@ Pixel readJoyStick() {
   return move;
 }
 
-void drawScore(ssd1306_t display, int score) {
+void drawScore(ssd1306_t *display, int score) {
   char formatted_score[10];
   sprintf(formatted_score, "Score: %d", score);
-  ssd1306_draw_string(&display, 75, 1, 1, formatted_score);
+  ssd1306_draw_string(display, 75, 1, 1, formatted_score);
 }
 
 void fill_dots(game_state_t *state) {
@@ -83,33 +83,33 @@ void game_init(game_state_t *state) {
 }
 
 // Draw the game screen with game name and score
-void init_gameScreen(ssd1306_t display, const game_state_t *p) {
+void init_gameScreen(ssd1306_t *display, const game_state_t *p) {
   // Yellow area is first 16 pixels
   // Fill in yellow area
-  // ssd1306_clear(&display);
+  // ssd1306_clear(display);
   drawScore(display, p->score);
 
-  ssd1306_draw_square(&display, 0, 14, 128, 2);
-  ssd1306_draw_string(&display, 1, 1, 1, GAME_NAME);
+  ssd1306_draw_square(display, 0, 14, 128, 2);
+  ssd1306_draw_string(display, 1, 1, 1, GAME_NAME);
 }
 
-void init_startScreen(ssd1306_t display) {
-  ssd1306_clear(&display);
-  ssd1306_draw_square(&display, 0, 15, 128, 2);
-  ssd1306_draw_string(&display, 1, 0, 2, GAME_NAME);
-  ssd1306_draw_string(&display, 1, 45, 1, "Press Button to Start");
-  ssd1306_show(&display);
+void init_startScreen(ssd1306_t *display) {
+  ssd1306_clear(display);
+  ssd1306_draw_square(display, 0, 15, 128, 2);
+  ssd1306_draw_string(display, 1, 0, 2, GAME_NAME);
+  ssd1306_draw_string(display, 1, 45, 1, "Press Button to Start");
+  ssd1306_show(display);
 }
 
-void init_pauseScreen(ssd1306_t display, const game_state_t *p) {
+void init_pauseScreen(ssd1306_t *display, const game_state_t *p) {
   drawScore(display, p->score);
-  ssd1306_draw_string(&display, 1, 0, 1, "Paused");
-  ssd1306_draw_square(&display, 0, 15, 128, 2);
+  ssd1306_draw_string(display, 1, 0, 1, "Paused");
+  ssd1306_draw_square(display, 0, 15, 128, 2);
 
-  ssd1306_draw_string(&display, 32, 25, 1, "Continue");
-  ssd1306_draw_string(&display, 32, 50, 1, "Quit");
+  ssd1306_draw_string(display, 32, 25, 1, "Continue");
+  ssd1306_draw_string(display, 32, 50, 1, "Quit");
 
-  ssd1306_show(&display);
+  ssd1306_show(display);
 }
 
 // Reset the game state after quitting the game
@@ -121,11 +121,11 @@ void quit_game(game_state_t *game) {
 }
 
 // Draw player avatar on the screen
-void drawAvatar(ssd1306_t display, Pixel avatar) {
-  ssd1306_draw_square(&display, avatar.x, avatar.y, SQUARE_SIZE, SQUARE_SIZE);
-  ssd1306_show(&display);
+void drawAvatar(ssd1306_t *display, Pixel avatar) {
+  ssd1306_draw_square(display, avatar.x, avatar.y, SQUARE_SIZE, SQUARE_SIZE);
+  ssd1306_show(display);
   sleep_ms(25);
-  ssd1306_clear(&display);
+  ssd1306_clear(display);
 }
 
 // Check if the square has eaten a dot on the screen
@@ -249,9 +249,9 @@ int main() {
   bool right = true;
 
   // Game Loop
-  while (true) {
+  while (game.power_mgr == ACTIVE) {
     while (game.screen_state == START) {
-      init_startScreen(display);
+      init_startScreen(&display);
       sleep_ms(50);
       // Start game if button is pressed
       if (!gpio_get(PAUSE_BUTTON_PIN)) {
@@ -264,7 +264,7 @@ int main() {
     }
 
     while (game.screen_state == PAUSE) {
-      init_pauseScreen(display, &game);
+      init_pauseScreen(&display, &game);
       Pixel move = readJoyStick();
       if (game.pause_continue) {
         sleep_ms(25);
@@ -296,8 +296,8 @@ int main() {
 
     // Game Loop
     while (game.screen_state == PLAY) {
-      init_gameScreen(display, &game);
-      drawAvatar(display, game.pixelEater);
+      init_gameScreen(&display, &game);
+      drawAvatar(&display, game.pixelEater);
 
       // Get movement direction from joystick
       Pixel move = readJoyStick();
