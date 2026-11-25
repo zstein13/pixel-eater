@@ -18,24 +18,6 @@
 bool DOWN = true;
 bool RIGHT = true;
 
-// When true, the game is running
-bool START_SCREEN = true;
-bool GAME = false;
-bool PAUSE = false;
-bool continue_game = true;
-int SCORE = 0;
-
-// Pixel Array
-// Max of 10 dots on the screen
-struct Dot dots[10];
-
-// Fill the dots array with random dots
-void fillDots() {
-  for (int i = 0; i < 10; i++) {
-    dots[i] = getRandomDot();
-  }
-}
-
 // Initialize adc with the joystick pins
 void init_joyStick() {
   adc_init();
@@ -44,9 +26,9 @@ void init_joyStick() {
 }
 
 // Read the joystick input and output the direction the avatar should move
-struct pixel readJoyStick() {
+Pixel readJoyStick() {
   // Direction struct
-  struct pixel move = {0, 0};
+  Pixel move = {0, 0};
 
   // Read the joystick input
   adc_select_input(0);
@@ -78,18 +60,34 @@ struct pixel readJoyStick() {
   return move;
 }
 
-void drawScore(ssd1306_t display) {
+void drawScore(ssd1306_t display, int score) {
   char formatted_score[10];
-  sprintf(formatted_score, "Score: %d", SCORE);
+  sprintf(formatted_score, "Score: %d", score);
   ssd1306_draw_string(&display, 75, 1, 1, formatted_score);
 }
 
+void fill_dots(game_state_t *state) {
+  // Fill the dots array with random dots
+  for (int i = 0; i < 10; i++) {
+    state->dots[i] = getRandomDot();
+  }
+}
+
+void game_init(game_state_t *state) {
+  state->screen_state = START;
+  state->power_mgr = ACTIVE;
+  state->score = 0;
+  state->pixelEater = (Pixel){.x = AVATAR_START_X, .y = AVATAR_START_Y};
+  fill_dots(state);
+  state->pause_continue = true;
+}
+
 // Draw the game screen with game name and score
-void init_gameScreen(ssd1306_t display) {
+void init_gameScreen(ssd1306_t display, const game_state_t *p) {
   // Yellow area is first 16 pixels
   // Fill in yellow area
   // ssd1306_clear(&display);
-  drawScore(display);
+  drawScore(display, p->score);
 
   ssd1306_draw_square(&display, 0, 14, 128, 2);
   ssd1306_draw_string(&display, 1, 1, 1, GAME_NAME);
@@ -103,8 +101,8 @@ void init_startScreen(ssd1306_t display) {
   ssd1306_show(&display);
 }
 
-void init_pauseScreen(ssd1306_t display) {
-  drawScore(display);
+void init_pauseScreen(ssd1306_t display, const game_state_t *p) {
+  drawScore(display, p->score);
   ssd1306_draw_string(&display, 1, 0, 1, "Paused");
   ssd1306_draw_square(&display, 0, 15, 128, 2);
 
@@ -113,16 +111,25 @@ void init_pauseScreen(ssd1306_t display) {
 
   ssd1306_show(&display);
 }
+
+// Reset the game state after quitting the game
+void quit_game(game_state_t *game) {
+  game->score = 0;
+  game->screen_state = START;
+  fill_dots(game);
+  game->pause_continue = true;
+}
+
 // Draw player avatar on the screen
-void drawAvatar(ssd1306_t display, int x, int y) {
-  ssd1306_draw_square(&display, x, y, SQUARE_SIZE, SQUARE_SIZE);
+void drawAvatar(ssd1306_t display, Pixel avatar) {
+  ssd1306_draw_square(&display, avatar.x, avatar.y, SQUARE_SIZE, SQUARE_SIZE);
   ssd1306_show(&display);
   sleep_ms(25);
   ssd1306_clear(&display);
 }
 
 // Check if the square has eaten a dot on the screen
-bool checkCollision(struct pixel avatar_center, struct Dot dot) {
+bool checkCollision(Pixel avatar_center, Dot dot) {
   if (abs(avatar_center.x - dot.x) <= SQUARE_SIZE / 2 &&
       abs(avatar_center.y - dot.y) <= SQUARE_SIZE / 2) {
     return true;
@@ -154,10 +161,11 @@ int checkX(int x, int size) {
 
 // Increase the score
 // Max score is 99 due to formatting
-void increaseScore() {
-  if (SCORE < 99) {
-    SCORE++;
+int increaseScore(int score) {
+  if (score < 99) {
+    score++;
   }
+  return score;
 }
 
 // Scan the I2C bus and return the address found (or 0 if none)
@@ -184,6 +192,9 @@ uint8_t scan_i2c() {
 
 int main() {
   stdio_init_all();
+
+  game_state_t game;
+  game_init(&game);
 
   // Turn on onboard LED as a power/activity indicator
   gpio_init(PICO_DEFAULT_LED_PIN);
@@ -231,35 +242,31 @@ int main() {
   ssd1306_init(&display, 128, 64, oled_addr, i2c_default);
   ssd1306_clear(&display);
 
-  // Avatar starting position
-  int x = AVATAR_START_X;
-  int y = AVATAR_START_Y;
-
-  struct pixel avatar_center = {x + SQUARE_SIZE / 2, y + SQUARE_SIZE / 2};
+  Pixel avatar_center = {game.pixelEater.x + SQUARE_SIZE / 2,
+                         game.pixelEater.y + SQUARE_SIZE / 2};
 
   bool down = true;
   bool right = true;
 
   // Game Loop
   while (true) {
-    while (START_SCREEN) {
+    while (game.screen_state == START) {
       init_startScreen(display);
       sleep_ms(50);
       // Start game if button is pressed
       if (!gpio_get(PAUSE_BUTTON_PIN)) {
         ssd1306_clear(&display);
         // Fill the dots array with random dots
-        fillDots();
-        GAME = true;
-        START_SCREEN = false;
+        // fillDots();
+        game.screen_state = PLAY;
         sleep_ms(250);
       }
     }
 
-    while (PAUSE) {
-      init_pauseScreen(display);
-      struct pixel move = readJoyStick();
-      if (continue_game) {
+    while (game.screen_state == PAUSE) {
+      init_pauseScreen(display, &game);
+      Pixel move = readJoyStick();
+      if (game.pause_continue) {
         sleep_ms(25);
         ssd1306_clear(&display);
         ssd1306_draw_circle(&display, 20, 28, 2);
@@ -270,63 +277,60 @@ int main() {
         ssd1306_draw_circle(&display, 20, 53, 2);
       }
       if (move.y == -1) {
-        continue_game = true;
+        game.pause_continue = true;
       } else if (move.y == 1) {
-        continue_game = false;
+        game.pause_continue = false;
       }
 
       // Continue game or quit game if button is pressed
       if (!gpio_get(PAUSE_BUTTON_PIN)) {
         ssd1306_clear(&display);
-        if (continue_game) {
-          GAME = true;
-          PAUSE = false;
+        if (game.pause_continue) {
+          game.screen_state = PLAY;
         } else {
-          SCORE = 0;
-          START_SCREEN = true;
-          PAUSE = false;
+          quit_game(&game);
         }
         sleep_ms(250);
       }
     }
 
     // Game Loop
-    while (GAME) {
-      init_gameScreen(display);
-      drawAvatar(display, x, y);
+    while (game.screen_state == PLAY) {
+      init_gameScreen(display, &game);
+      drawAvatar(display, game.pixelEater);
 
       // Get movement direction from joystick
-      struct pixel move = readJoyStick();
+      Pixel move = readJoyStick();
       // Adjust the x and y position of the avatar
-      x += move.x;
-      y += move.y;
+      game.pixelEater.x += move.x;
+      game.pixelEater.y += move.y;
 
       // Check if the avatar is within the screen
-      x = checkX(x, SQUARE_SIZE);
-      y = checkY(y, SQUARE_SIZE);
+      game.pixelEater.x = checkX(game.pixelEater.x, SQUARE_SIZE);
+      game.pixelEater.y = checkY(game.pixelEater.y, SQUARE_SIZE);
 
-      avatar_center.x = x + SQUARE_SIZE / 2;
-      avatar_center.y = y + SQUARE_SIZE / 2;
+      avatar_center.x = game.pixelEater.x + SQUARE_SIZE / 2;
+      avatar_center.y = game.pixelEater.y + SQUARE_SIZE / 2;
 
       // Draw dots from dots array
       for (int i = 0; i < 10; i++) {
         // The dots move around the screen after 10 points
-        if (SCORE >= 10) {
-          dots[i] = moveDot(dots[i]);
+        if (game.score >= 10) {
+          game.dots[i] = moveDot(game.dots[i]);
         }
-        ssd1306_draw_circle(&display, dots[i].x, dots[i].y, PIXEL_RADIUS);
-        bool collision = checkCollision(avatar_center, dots[i]);
+        ssd1306_draw_circle(&display, game.dots[i].x, game.dots[i].y,
+                            PIXEL_RADIUS);
+        bool collision = checkCollision(avatar_center, game.dots[i]);
         // If there is a collision, increase the score and replace the dot with
         // a new one
         if (collision) {
-          increaseScore();
-          dots[i] = getRandomDot();
+          game.score = increaseScore(game.score);
+          game.dots[i] = getRandomDot();
         }
       }
       // Pause game if button is pressed
       if (!gpio_get(PAUSE_BUTTON_PIN)) {
-        PAUSE = true;
-        GAME = false;
+        game.screen_state = PAUSE;
         sleep_ms(250);
       }
     }

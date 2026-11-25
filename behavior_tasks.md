@@ -26,11 +26,11 @@ Before changing behavior, note the existing wiring and code structure in [main.c
 
 The assignment recommends proving dormant button wake and display power control in minimal standalone tests before integrating drivers one at a time.
 
-- [ ] **Task 1.1 — Verify exact hardware & board variant**
+- [x] **Task 1.1 — Verify exact hardware & board variant**
   - Confirm the board is a standard Raspberry Pi Pico (`RP2040`, `PICO_BOARD=pico`), confirm the OLED controller (`SSD1306` vs. `SH1106`) and I²C pull-up configuration, and verify joystick ADC channels (`GP26` = ADC0, `GP27` = ADC1) against your physical wiring.
   - Confirm `PAUSE_BUTTON_PIN` (`GP15`) wiring and polarity (active-low to `GND` using internal `gpio_pull_up`).
 
-- [ ] **Task 1.2 — Prove SSD1306 display-off/on sequence**
+- [x] **Task 1.2 — Prove SSD1306 display-off/on sequence**
   - Test calling `ssd1306_poweroff(&display)` (`0xAE`) and `ssd1306_poweron(&display)` (`0xAF`) from [ssd1306.h](file:///Users/zsteinberg/UMD/ENPM818L/pixel-eater/low-power/src/ssd1306-lib/ssd1306.h) after drawing a scene.
   - Verify that display RAM/framebuffer contents recover cleanly after `ssd1306_poweron()` and a redraw (`ssd1306_show()`), with no I²C hangs or address NACKs.
 

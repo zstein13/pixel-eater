@@ -1,21 +1,20 @@
 #include "game.h"
 #include <stdbool.h>
-#include <stdio.h>
 #include <stdlib.h>
 
 // Generate a random dot on the screen
-struct Dot getRandomDot() {
+Dot getRandomDot() {
   int x = rand() % 128;
   int y = 0;
   // Generate a random number between 17 and 64
   while (y < 17) {
     y = rand() % 63;
   }
-  struct Dot dot = {x, y};
+  Dot dot = {x, y};
   return dot;
 }
 
-struct Dot moveDot(struct Dot dot) {
+Dot moveDot(Dot dot) {
   // Move dot left or right
   if (dot.left) {
     dot.x++;
