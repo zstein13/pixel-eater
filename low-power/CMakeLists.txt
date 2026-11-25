@@ -46,4 +46,7 @@ target_link_libraries(pixel_eater
     hardware_gpio
 )
 
+pico_enable_stdio_usb(pixel_eater 0)
+pico_enable_stdio_uart(pixel_eater 0)
+
 pico_add_extra_outputs(pixel_eater)

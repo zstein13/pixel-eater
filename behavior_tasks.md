@@ -54,12 +54,12 @@ Refactor [main.c](file:///Users/zsteinberg/UMD/ENPM818L/pixel-eater/low-power/sr
     - **`B2` (CPU):** `B0` + CPU light sleep (`Idle`) at 10 s and dormant `Sleep` at 60 s; OLED remains on; stop nonessential sampling in `Sleep`.
     - **`B3` (Combined):** Full power policy (display control + CPU light sleep + dormant `Sleep` + peripheral/timer/stdio cleanup).
 
-- [ ] **Task 2.2 — Separate game state into an encapsulated RAM struct**
+- [x] **Task 2.2 — Separate game state into an encapsulated RAM struct**
   - Move scattered globals (`START_SCREEN`, `GAME`, `PAUSE`, `continue_game`, `SCORE`, `x`, `y`, `dots[10]`) into a single `game_state_t` struct in [game.h](file:///Users/zsteinberg/UMD/ENPM818L/pixel-eater/low-power/src/game-lib/game.h) / `game.c`.
   - Include deterministic PRNG state or seed tracking (so `rand()` / `srand()` in [dots.c](file:///Users/zsteinberg/UMD/ENPM818L/pixel-eater/low-power/src/game-lib/dots.c) behaves reproducibly across runs and survives Idle/Sleep).
   - Add a "display dirty" flag so `ssd1306_show()` only runs when pixels actually change.
 
-- [ ] **Task 2.3 — Create a dedicated `power_mgr` module**
+- [x] **Task 2.3 — Create a dedicated `power_mgr` module**
   - Define explicit states: `POWER_ACTIVE`, `POWER_IDLE`, `POWER_SLEEP` (note: physical `OFF` is the external mechanical switch, not a software state).
   - Store the last valid activity timestamp (`absolute_time_t`), current state entry timestamp, cumulative dwell time per state, and transition-cause log in RAM so they can be inspected/logged for Experiment A & B.
   - Keep all threshold checks (`10 s` → `IDLE`, `60 s` from **last valid input** → `SLEEP`) inside `power_mgr`.

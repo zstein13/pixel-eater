@@ -6,6 +6,7 @@
 #include "pico/time.h"
 #include "ssd1306-lib/ssd1306.h"
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -97,7 +98,7 @@ void fill_dots(game_state_t *state) {
 }
 
 // Initialize all game state fields for a fresh session at boot
-void game_init(game_state_t *state) {
+void game_state_init(game_state_t *state) {
   state->screen_state = START;
   state->power_mgr = ACTIVE;
   state->score = 0;
@@ -189,8 +190,38 @@ int increaseScore(int score) {
   return score;
 }
 
-// Run one frame of the START screen: draw title prompt and begin play on button
-// press
+void enter_dormant_sleep(ssd1306_t *display, bool *prev_button_down,
+                         absolute_time_t *last_button_change,
+                         absolute_time_t *last_input_time) {
+  // Prevent immediate wake if the button is held down
+  while (!gpio_get(PAUSE_BUTTON_PIN)) {
+    sleep_ms(10);
+  }
+
+  // Shut off onboard LED, OLED, and flush UART/USB before stopping clocks
+  gpio_put(PICO_DEFAULT_LED_PIN, 0);
+
+  // Enter dormant mode using ROSC (lowest RP2040 power; wakes on GP15 LOW).
+  low_power_dormant_until_gpio_pin_state(PAUSE_BUTTON_PIN, false, false,
+                                         DORMANT_CLOCK_SOURCE_ROSC, NULL);
+
+  // Re-initialize peripherals after clocks return (clk_adc was stopped)
+  init_joyStick();
+  i2c_init(i2c_default, 400 * 1000);
+  gpio_put(PICO_DEFAULT_LED_PIN, 1);
+
+  // Debounce and latch the current button state so the wake press is consumed
+  sleep_ms(20);
+  *prev_button_down = !gpio_get(PAUSE_BUTTON_PIN);
+  *last_button_change = get_absolute_time();
+  *last_input_time = get_absolute_time();
+
+  // Turn OLED back on and push preserved framebuffer
+  ssd1306_poweron(display);
+  ssd1306_show(display);
+}
+
+// Draw the start screen
 void start_frame(ssd1306_t *display, game_state_t *game, bool button_pressed) {
   init_startScreen(display);
   sleep_ms(50);
@@ -201,11 +232,10 @@ void start_frame(ssd1306_t *display, game_state_t *game, bool button_pressed) {
   }
 }
 
-// Run one frame of the PAUSE screen: move cursor between Continue/Quit and
-// apply selection
+// Draw a pause screen frame
 void pause_frame(ssd1306_t *display, game_state_t *game, Pixel move,
                  bool button_pressed) {
-  // Joystick up (-1) selects Continue; down (+1) selects Quit
+  // Joystick movement selects continue or quit
   if (move.y == -1) {
     game->pause_continue = true;
   } else if (move.y == 1) {
@@ -299,7 +329,7 @@ int main() {
   stdio_init_all();
 
   game_state_t game;
-  game_init(&game);
+  game_state_init(&game);
 
   // Turn on onboard LED as a power/activity indicator
   gpio_init(PICO_DEFAULT_LED_PIN);
@@ -373,6 +403,7 @@ int main() {
             absolute_time_diff_us(last_input_time, get_absolute_time()) / 1000;
         if (inactive_ms >= IDLE_TIMEOUT_MS) {
           game.power_mgr = IDLE;
+          game.screen_state = PAUSE;
           ssd1306_poweroff(&display);
           continue;
         }
@@ -390,7 +421,9 @@ int main() {
         play_frame(&display, &game, move, button_pressed);
         break;
       }
-    } else if (game.power_mgr == IDLE) {
+    }
+    // IDLE Power Mode
+    else if (game.power_mgr == IDLE) {
       // If there is an input, enter active mode
       if (has_input) {
         last_input_time = get_absolute_time();
@@ -408,19 +441,17 @@ int main() {
         continue;
       }
 
-      // Poll slowly between idle checks (keeps wake latency <= 100 ms)
-      sleep_ms(40);
-    } else { // SLEEP
-      // If push button is pressed, enter active mode
-      if (button_pressed) {
-        last_input_time = get_absolute_time();
-        game.power_mgr = ACTIVE;
-        ssd1306_poweron(&display);
-        ssd1306_show(&display);
-        continue;
-      }
+      // Gate unused clocks and sleep CPU for 40ms in between joystick and
+      // button checks
+      low_power_sleep_for_ms(40, NULL, false);
+    }
+    // SLEEP Power Mode
+    else { // SLEEP
+      // Put Pico into dormant mode until button is pressed
+      enter_dormant_sleep(&display, &prev_button_down, &last_button_change,
+                          &last_input_time);
 
-      sleep_ms(40);
+      game.power_mgr = ACTIVE;
     }
   }
 }
