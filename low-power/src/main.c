@@ -446,7 +446,7 @@ int main() {
       low_power_sleep_for_ms(40, NULL, false);
     }
     // SLEEP Power Mode
-    else { // SLEEP
+    else {
       // Put Pico into dormant mode until button is pressed
       enter_dormant_sleep(&display, &prev_button_down, &last_button_change,
                           &last_input_time);
