@@ -1,8 +1,20 @@
+/**
+ * @file power_mgr.c
+ * @brief Power management FSM implementation, RP2040 light/dormant sleep handling, and RAM telemetry.
+ */
+
 #include "power_mgr/power_mgr.h"
 #include "hardware/gpio.h"
 #include "hardware/sync.h"
 #include "pico/low_power.h"
 
+/**
+ * @brief Record a power state transition, accumulate dwell time, and log the event.
+ *
+ * @param[in,out] pm Pointer to the @ref power_mgr_t instance.
+ * @param[in] next_state Target @ref power_state_t to enter.
+ * @param[in] cause Triggering @ref power_cause_t for the transition.
+ */
 static void power_mgr_transition(power_mgr_t *pm, power_state_t next_state,
                                  power_cause_t cause) {
   absolute_time_t now = get_absolute_time();
@@ -29,6 +41,18 @@ static void power_mgr_transition(power_mgr_t *pm, power_state_t next_state,
   pm->state_entry_time = now;
 }
 
+/**
+ * @brief Transition from @ref POWER_IDLE or @ref POWER_SLEEP back to @ref POWER_ACTIVE.
+ *
+ * Updates @c last_input_time, logs the transition, marks @c game->display_dirty
+ * as @c true, and turns on/flushes the OLED display when @ref POWER_USE_OLED_GATING
+ * is enabled.
+ *
+ * @param[in,out] pm Pointer to the @ref power_mgr_t instance.
+ * @param[in,out] game Pointer to the @ref game_state_t instance to mark dirty.
+ * @param[in,out] display Pointer to the `ssd1306_t` display instance.
+ * @param[in] cause Wake reason recorded in the transition log.
+ */
 static void power_mgr_wake_to_active(power_mgr_t *pm, game_state_t *game,
                                      ssd1306_t *display, power_cause_t cause) {
   pm->last_input_time = get_absolute_time();
@@ -43,6 +67,20 @@ static void power_mgr_wake_to_active(power_mgr_t *pm, game_state_t *game,
 #endif
 }
 
+/**
+ * @brief Enter RP2040 dormant mode on ROSC and restore peripherals upon button wakeup.
+ *
+ * Waits for any held button press to release, guards the sleep-entry window
+ * against last-moment pending inputs with interrupts disabled, disables the
+ * runtime GPIO IRQ, drives the onboard LED low, enters dormant sleep until
+ * @c pm->button_pin goes low, waits @ref WAKE_DEBOUNCE_MS, invokes
+ * @c pm->wake_restore_cb, clears pending button flags, increments
+ * @c sleep_wake_count, and transitions back to @ref POWER_ACTIVE.
+ *
+ * @param[in,out] pm Pointer to the @ref power_mgr_t instance.
+ * @param[in,out] game Pointer to the @ref game_state_t instance.
+ * @param[in,out] display Pointer to the `ssd1306_t` display instance.
+ */
 static void power_mgr_enter_dormant(power_mgr_t *pm, game_state_t *game,
                                     ssd1306_t *display) {
   // Wait if the wake button is currently held low so dormant does not re-wake
@@ -93,6 +131,16 @@ static void power_mgr_enter_dormant(power_mgr_t *pm, game_state_t *game,
   power_mgr_wake_to_active(pm, game, display, POWER_CAUSE_BUTTON);
 }
 
+/**
+ * @brief Initialize power manager state, timestamps, and RAM telemetry log.
+ *
+ * @param[out] pm Pointer to the @ref power_mgr_t structure to initialize.
+ * @param[in] button_pin Active-low GPIO pin number for the pause/wake button.
+ * @param[in] led_pin GPIO pin number for the onboard LED.
+ * @param[in,out] button_irq_pending Optional pointer to the ISR pending-press flag.
+ * @param[in] wake_restore_cb Optional callback invoked after dormant wakeup to restore peripherals.
+ * @param[in] wake_restore_ctx Opaque user context pointer passed to @p wake_restore_cb.
+ */
 void power_mgr_init(power_mgr_t *pm, uint button_pin, uint led_pin,
                     volatile bool *button_irq_pending,
                     power_mgr_wake_cb_t wake_restore_cb,
@@ -108,6 +156,22 @@ void power_mgr_init(power_mgr_t *pm, uint button_pin, uint led_pin,
   pm->wake_restore_ctx = wake_restore_ctx;
 }
 
+/**
+ * @brief Advance the power state machine for one main-loop tick.
+ *
+ * Evaluates user activity and inactivity timers to transition between
+ * @ref POWER_ACTIVE, @ref POWER_IDLE, and @ref POWER_SLEEP, applying OLED
+ * power gating and CPU sleep behaviors according to @ref POWER_BUILD.
+ *
+ * @param[in,out] pm Pointer to the initialized @ref power_mgr_t instance.
+ * @param[in,out] game Pointer to the @ref game_state_t session preserved across power states.
+ * @param[in,out] display Pointer to the `ssd1306_t` OLED display instance.
+ * @param[in] joystick_active @c true if joystick movement outside the deadband occurred on this tick.
+ * @param[in] button_pressed @c true if a debounced button press was consumed on this tick.
+ * @return @c true if the caller should skip active frame processing on this tick
+ *         (during @ref POWER_IDLE / @ref POWER_SLEEP or immediately after consuming a wake event);
+ *         @c false when normal active frame processing should proceed.
+ */
 bool power_mgr_step(power_mgr_t *pm, game_state_t *game, ssd1306_t *display,
                     bool joystick_active, bool button_pressed) {
   bool has_input = joystick_active || button_pressed;

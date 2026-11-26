@@ -1,7 +1,20 @@
+/**
+ * @file dots.c
+ * @brief Deterministic xorshift32 PRNG and collectible dot spawning/movement logic.
+ */
+
 #include "game.h"
 
-// Deterministic xorshift32 PRNG stored inside game_state_t so dot spawns are
-// reproducible across B0-B3 runs and preserved across IDLE/SLEEP.
+/**
+ * @brief Advance and return the next value from a xorshift32 PRNG.
+ *
+ * Uses a deterministic xorshift32 state stored in @ref game_state_t so dot spawns
+ * are reproducible across builds and preserved across IDLE/SLEEP transitions.
+ * Resets @p *rng_state to @ref GAME_RNG_DEFAULT_SEED if it is zero.
+ *
+ * @param[in,out] rng_state Pointer to the 32-bit PRNG state variable.
+ * @return Next pseudo-random 32-bit unsigned integer.
+ */
 uint32_t game_next_rand(uint32_t *rng_state) {
   uint32_t x = *rng_state;
   if (x == 0u) {
@@ -14,7 +27,16 @@ uint32_t game_next_rand(uint32_t *rng_state) {
   return x;
 }
 
-// Generate a random dot within the blue playfield (x: 0..127, y: 17..62)
+/**
+ * @brief Generate a collectible dot at a pseudo-random playfield coordinate.
+ *
+ * Places the dot inside the lower playfield (`x` in `[0, DISPLAY_WIDTH - 1]`,
+ * `y` in `[YELLOW_AREA_HEIGHT + 1, DISPLAY_HEIGHT - 2]`) with `left` and
+ * `down` initialized to `false`.
+ *
+ * @param[in,out] rng_state Pointer to the 32-bit PRNG state variable.
+ * @return Newly initialized @ref Dot instance.
+ */
 Dot getRandomDot(uint32_t *rng_state) {
   int min_y = YELLOW_AREA_HEIGHT + 1;
   int max_y_span = (DISPLAY_HEIGHT - 1) - min_y;
@@ -24,6 +46,12 @@ Dot getRandomDot(uint32_t *rng_state) {
   return dot;
 }
 
+/**
+ * @brief Advance a dot by one step and reflect off playfield boundaries.
+ *
+ * @param[in] dot Current dot position and movement direction.
+ * @return Updated @ref Dot after moving and bouncing off edges if needed.
+ */
 Dot moveDot(Dot dot) {
   if (dot.left) {
     dot.x++;
