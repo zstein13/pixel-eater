@@ -28,10 +28,23 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 pico_sdk_init()
 
+# Power management build variant:
+#   0 = B0 (Reference: CPU awake, OLED on)
+#   1 = B1 (Display gating: OLED off at 10 s, CPU awake)
+#   2 = B2 (CPU sleep: light sleep at 10 s, dormant at 60 s, OLED on)
+#   3 = B3 (Combined: display gating + CPU light sleep + dormant)
+set(POWER_BUILD 3 CACHE STRING "Power build variant (0=B0, 1=B1, 2=B2, 3=B3)")
+
 add_executable(pixel_eater
     src/main.c
     src/game-lib/dots.c
+    src/game-lib/game.c
+    src/power_mgr/power_mgr.c
     src/ssd1306-lib/ssd1306.c
+)
+
+target_compile_definitions(pixel_eater PRIVATE
+    POWER_BUILD=${POWER_BUILD}
 )
 
 target_include_directories(pixel_eater PRIVATE
@@ -44,6 +57,8 @@ target_link_libraries(pixel_eater
     hardware_i2c
     hardware_adc
     hardware_gpio
+    hardware_sync
+    hardware_timer
 )
 
 pico_enable_stdio_usb(pixel_eater 0)

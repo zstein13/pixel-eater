@@ -2,6 +2,7 @@
 #define GAME_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 // Game defines
 #define JOYSTICK_X_PIN 27
@@ -15,6 +16,7 @@
 #define AVATAR_START_X 0
 #define AVATAR_START_Y 17
 #define MAX_DOTS 10
+#define GAME_RNG_DEFAULT_SEED 0x12345678u
 
 // Dot struct
 typedef struct {
@@ -30,35 +32,36 @@ typedef struct {
   int y;
 } Pixel;
 
-// Screen State struct
+// Active screen state (kept separate from power state so screen survives IDLE/SLEEP)
 typedef enum {
   START = 0,
   PLAY,
   PAUSE,
 } screen_state_t;
 
-// Power Manager struct
-typedef enum{
-  ACTIVE = 0,
-  IDLE,
-  SLEEP
-} power_mgr_t;
-
-// Game State struct
+// Encapsulated gameplay state preserved in RAM across IDLE and SLEEP
 typedef struct {
   screen_state_t screen_state;
-  power_mgr_t power_mgr;
   int score;
   Pixel pixelEater;
   Dot dots[MAX_DOTS];
   bool pause_continue;
+  uint32_t rng_state;
+  bool display_dirty;
 } game_state_t;
 
-// Dot helpers
-Dot getRandomDot(void);
+// Deterministic PRNG and dot helpers
+uint32_t game_next_rand(uint32_t *rng_state);
+Dot getRandomDot(uint32_t *rng_state);
 Dot moveDot(Dot dot);
 
-// Game init function
-void game_init(game_state_t *state);
+// Game state & gameplay helpers
+void game_state_init(game_state_t *state, uint32_t seed);
+void fill_dots(game_state_t *state);
+void quit_game(game_state_t *state);
+int increaseScore(int score);
+int checkX(int x, int size);
+int checkY(int y, int size);
+bool checkCollision(Pixel avatar_center, Dot dot);
 
 #endif // GAME_H
