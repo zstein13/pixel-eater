@@ -16,10 +16,14 @@ Use `-DPOWER_BUILD=<0|1|2|3>` when configuring CMake in `low-power/`:
 
 | Build Flag | Variant | Behavior |
 |---|---|---|
-| `-DPOWER_BUILD=0` | **B0 (Reference)** | Pause logic at 10 s; CPU stays awake, OLED stays on |
+| `-DPOWER_BUILD=0` | **B0 (Reference)** | Pause logic at 10 s; CPU stays awake (`tight_loop_contents`), OLED stays on |
 | `-DPOWER_BUILD=1` | **B1 (Display)** | B0 + OLED off (`0xAE`) at 10 s inactivity; CPU stays awake |
 | `-DPOWER_BUILD=2` | **B2 (CPU)** | B0 + CPU light sleep at 10 s and dormant at 60 s; OLED stays on |
 | `-DPOWER_BUILD=3` | **B3 (Combined, default)** | OLED gating + CPU light sleep + dormant sleep |
+
+Optional diagnostic flag (keep `0` during all power/latency measurements):
+
+- `-DPOWER_DIAG_LOG=1`: Enables USB CDC stdio and prints the RAM `power_mgr` dwell times and transition ring buffer (`power_mgr_dump_log`) on state transitions/wake. For battery-only runs (`POWER_DIAG_LOG=0`), transition logs and dwell times remain in RAM (`pm.log[]`, `pm.dwell_us[]`, `pm.sleep_wake_count`) for SWD/GDB inspection.
 
 ### Build with CMake + Ninja
 
@@ -27,7 +31,7 @@ From the repository root:
 
 ```zsh
 cd low-power
-~/.pico-sdk/cmake/v4.3.4/bin/cmake -B build -G Ninja -DPOWER_BUILD=3
+~/.pico-sdk/cmake/v4.3.4/bin/cmake -B build -G Ninja -DPOWER_BUILD=3 -DPOWER_DIAG_LOG=0
 ~/.pico-sdk/ninja/v1.13.2/ninja -C build
 ```
 
@@ -35,7 +39,7 @@ If `cmake` and `ninja` are already on your `PATH` (e.g., inside the VS Code inte
 
 ```zsh
 cd low-power
-cmake -B build -G Ninja -DPOWER_BUILD=3
+cmake -B build -G Ninja -DPOWER_BUILD=3 -DPOWER_DIAG_LOG=0
 cmake --build build
 ```
 

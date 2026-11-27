@@ -7,6 +7,9 @@
 #include "hardware/gpio.h"
 #include "hardware/sync.h"
 #include "pico/low_power.h"
+#if POWER_DIAG_LOG
+#include <stdio.h>
+#endif
 
 /**
  * @brief Record a power state transition, accumulate dwell time, and log the event.
@@ -45,8 +48,9 @@ static void power_mgr_transition(power_mgr_t *pm, power_state_t next_state,
  * @brief Transition from @ref POWER_IDLE or @ref POWER_SLEEP back to @ref POWER_ACTIVE.
  *
  * Updates @c last_input_time, logs the transition, marks @c game->display_dirty
- * as @c true, and turns on/flushes the OLED display when @ref POWER_USE_OLED_GATING
- * is enabled.
+ * as @c true, and turns the OLED panel back on when @ref POWER_USE_OLED_GATING
+ * is enabled (leaving the actual frame redraw to the caller so only one clean
+ * I2C transfer occurs).
  *
  * @param[in,out] pm Pointer to the @ref power_mgr_t instance.
  * @param[in,out] game Pointer to the @ref game_state_t instance to mark dirty.
@@ -61,7 +65,6 @@ static void power_mgr_wake_to_active(power_mgr_t *pm, game_state_t *game,
 
 #if POWER_USE_OLED_GATING
   ssd1306_poweron(display);
-  ssd1306_show(display);
 #else
   (void)display;
 #endif
@@ -72,10 +75,11 @@ static void power_mgr_wake_to_active(power_mgr_t *pm, game_state_t *game,
  *
  * Waits for any held button press to release, guards the sleep-entry window
  * against last-moment pending inputs with interrupts disabled, disables the
- * runtime GPIO IRQ, drives the onboard LED low, enters dormant sleep until
- * @c pm->button_pin goes low, waits @ref WAKE_DEBOUNCE_MS, invokes
- * @c pm->wake_restore_cb, clears pending button flags, increments
- * @c sleep_wake_count, and transitions back to @ref POWER_ACTIVE.
+ * runtime GPIO IRQ, drives the onboard LED low, sets unused GPIOs to low-leakage
+ * state when configured, enters dormant sleep until @c pm->button_pin goes low,
+ * waits @ref WAKE_DEBOUNCE_MS, invokes @c pm->wake_restore_cb, clears pending
+ * button flags, increments @c sleep_wake_count, and transitions back to
+ * @ref POWER_ACTIVE.
  *
  * @param[in,out] pm Pointer to the @ref power_mgr_t instance.
  * @param[in,out] game Pointer to the @ref game_state_t instance.
@@ -109,6 +113,9 @@ static void power_mgr_enter_dormant(power_mgr_t *pm, game_state_t *game,
   restore_interrupts(irq_state);
 
   gpio_put(pm->led_pin, 0);
+  if (pm->low_leakage_exclude_mask != 0u) {
+    low_power_set_pins_low_leakage_exclude_mask(pm->low_leakage_exclude_mask);
+  }
 
   // Enter RP2040 dormant mode on ROSC (lowest current); GP15 LOW wakes MCU.
   low_power_dormant_until_gpio_pin_state(pm->button_pin, false, false,
@@ -137,11 +144,13 @@ static void power_mgr_enter_dormant(power_mgr_t *pm, game_state_t *game,
  * @param[out] pm Pointer to the @ref power_mgr_t structure to initialize.
  * @param[in] button_pin Active-low GPIO pin number for the pause/wake button.
  * @param[in] led_pin GPIO pin number for the onboard LED.
+ * @param[in] low_leakage_exclude_mask Bitmask of GPIOs excluded from pre-dormant low-leakage configuration (0 to skip).
  * @param[in,out] button_irq_pending Optional pointer to the ISR pending-press flag.
  * @param[in] wake_restore_cb Optional callback invoked after dormant wakeup to restore peripherals.
  * @param[in] wake_restore_ctx Opaque user context pointer passed to @p wake_restore_cb.
  */
 void power_mgr_init(power_mgr_t *pm, uint button_pin, uint led_pin,
+                    uint32_t low_leakage_exclude_mask,
                     volatile bool *button_irq_pending,
                     power_mgr_wake_cb_t wake_restore_cb,
                     void *wake_restore_ctx) {
@@ -151,6 +160,7 @@ void power_mgr_init(power_mgr_t *pm, uint button_pin, uint led_pin,
   pm->state_entry_time = pm->last_input_time;
   pm->button_pin = button_pin;
   pm->led_pin = led_pin;
+  pm->low_leakage_exclude_mask = low_leakage_exclude_mask;
   pm->button_irq_pending = button_irq_pending;
   pm->wake_restore_cb = wake_restore_cb;
   pm->wake_restore_ctx = wake_restore_ctx;
@@ -210,16 +220,86 @@ bool power_mgr_step(power_mgr_t *pm, game_state_t *game, ssd1306_t *display,
     int64_t inactive_ms = absolute_time_diff_us(pm->last_input_time, now) / 1000;
     if (inactive_ms >= SLEEP_TIMEOUT_MS) {
       power_mgr_transition(pm, POWER_SLEEP, POWER_CAUSE_INACTIVITY_60S);
+      power_mgr_enter_dormant(pm, game, display);
       return true;
     }
     low_power_sleep_for_ms(IDLE_POLL_PERIOD_MS, NULL, false);
 #else
-    sleep_ms(IDLE_POLL_PERIOD_MS);
+    // Keep CPU awake in B0/B1 (sleep_ms() invokes __wfe() light sleep in SDK 2.3.1).
+    absolute_time_t poll_until = delayed_by_ms(now, IDLE_POLL_PERIOD_MS);
+    while (!time_reached(poll_until)) {
+      if (pm->button_irq_pending && *pm->button_irq_pending) {
+        break;
+      }
+      tight_loop_contents();
+    }
 #endif
     return true;
   }
 
-  // POWER_SLEEP (only entered when POWER_USE_CPU_SLEEP is enabled)
+  // Defensive fallback if POWER_SLEEP is ever reached directly
+  if (has_input) {
+    power_mgr_wake_to_active(pm, game, display, POWER_CAUSE_SLEEP_RACE_ABORT);
+    return true;
+  }
   power_mgr_enter_dormant(pm, game, display);
   return true;
 }
+
+const char *power_mgr_state_name(power_state_t state) {
+  switch (state) {
+  case POWER_ACTIVE:
+    return "ACTIVE";
+  case POWER_IDLE:
+    return "IDLE";
+  case POWER_SLEEP:
+    return "SLEEP";
+  default:
+    return "UNKNOWN";
+  }
+}
+
+const char *power_mgr_cause_name(power_cause_t cause) {
+  switch (cause) {
+  case POWER_CAUSE_INIT:
+    return "INIT";
+  case POWER_CAUSE_INACTIVITY_10S:
+    return "INACTIVITY_10S";
+  case POWER_CAUSE_INACTIVITY_60S:
+    return "INACTIVITY_60S";
+  case POWER_CAUSE_JOYSTICK:
+    return "JOYSTICK";
+  case POWER_CAUSE_BUTTON:
+    return "BUTTON";
+  case POWER_CAUSE_SLEEP_RACE_ABORT:
+    return "SLEEP_RACE_ABORT";
+  default:
+    return "UNKNOWN";
+  }
+}
+
+#if POWER_DIAG_LOG
+void power_mgr_dump_log(const power_mgr_t *pm) {
+  printf("\n=== POWER_MGR LOG (POWER_BUILD=%d) ===\n", POWER_BUILD);
+  printf("state=%s wakes=%lu transitions=%lu\n",
+         power_mgr_state_name(pm->state),
+         (unsigned long)pm->sleep_wake_count,
+         (unsigned long)pm->transition_count);
+  printf("dwell_ms: ACTIVE=%llu IDLE=%llu SLEEP(sw_overhead)=%llu\n",
+         (unsigned long long)(pm->dwell_us[POWER_ACTIVE] / 1000ull),
+         (unsigned long long)(pm->dwell_us[POWER_IDLE] / 1000ull),
+         (unsigned long long)(pm->dwell_us[POWER_SLEEP] / 1000ull));
+
+  uint32_t start = (pm->transition_count > POWER_LOG_CAPACITY)
+                       ? (pm->transition_count - POWER_LOG_CAPACITY)
+                       : 0u;
+  for (uint32_t i = start; i < pm->transition_count; i++) {
+    const power_log_entry_t *e = &pm->log[i % POWER_LOG_CAPACITY];
+    printf("  [%lu] %s -> %s (%s) prev_dwell=%lu ms\n",
+           (unsigned long)e->seq, power_mgr_state_name(e->from_state),
+           power_mgr_state_name(e->to_state), power_mgr_cause_name(e->cause),
+           (unsigned long)e->prev_dwell_ms);
+  }
+  printf("======================================\n");
+}
+#endif

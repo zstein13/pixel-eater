@@ -24,6 +24,17 @@
 #define POWER_BUILD 3
 #endif
 
+/**
+ * @brief Compile-time toggle for diagnostic USB stdio RAM log dumping.
+ *
+ * Keep @c 0 (default) during power and latency measurements so USB/UART stdio
+ * remains completely disabled. Set to @c 1 via CMake (`-DPOWER_DIAG_LOG=1`) to
+ * print RAM transition/dwell logs over USB CDC.
+ */
+#ifndef POWER_DIAG_LOG
+#define POWER_DIAG_LOG 0
+#endif
+
 /** @name Build Policy & Timing Configuration
  * @{
  */
@@ -91,6 +102,7 @@ typedef struct {
   power_log_entry_t log[POWER_LOG_CAPACITY];    /**< Ring buffer storing the latest @ref POWER_LOG_CAPACITY transitions. */
   uint button_pin;                              /**< Active-low GPIO pin used for pause and dormant wakeup. */
   uint led_pin;                                 /**< Onboard LED GPIO pin driven low prior to dormant sleep. */
+  uint32_t low_leakage_exclude_mask;            /**< Bitmask of GPIOs preserved during pre-dormant low-leakage setup (0 disables). */
   volatile bool *button_irq_pending;            /**< Optional pointer to ISR-set pending button flag cleared across sleep/wake. */
   power_mgr_wake_cb_t wake_restore_cb;          /**< Optional callback to reinitialize peripherals after dormant wakeup. */
   void *wake_restore_ctx;                       /**< Opaque context pointer forwarded to @ref wake_restore_cb. */
@@ -102,11 +114,13 @@ typedef struct {
  * @param[out] pm Pointer to the @ref power_mgr_t structure to initialize.
  * @param[in] button_pin Active-low GPIO pin number for the pause/wake button.
  * @param[in] led_pin GPIO pin number for the onboard LED.
+ * @param[in] low_leakage_exclude_mask Bitmask of GPIOs excluded from pre-dormant low-leakage configuration (0 to skip).
  * @param[in,out] button_irq_pending Optional pointer to the ISR pending-press flag.
  * @param[in] wake_restore_cb Optional callback invoked after dormant wakeup to restore peripherals.
  * @param[in] wake_restore_ctx Opaque user context pointer passed to @p wake_restore_cb.
  */
 void power_mgr_init(power_mgr_t *pm, uint button_pin, uint led_pin,
+                    uint32_t low_leakage_exclude_mask,
                     volatile bool *button_irq_pending,
                     power_mgr_wake_cb_t wake_restore_cb,
                     void *wake_restore_ctx);
@@ -129,5 +143,30 @@ void power_mgr_init(power_mgr_t *pm, uint button_pin, uint led_pin,
  */
 bool power_mgr_step(power_mgr_t *pm, game_state_t *game, ssd1306_t *display,
                     bool joystick_active, bool button_pressed);
+
+/**
+ * @brief Return a human-readable string for a @ref power_state_t value.
+ *
+ * @param[in] state Power state enum value.
+ * @return Null-terminated static string label.
+ */
+const char *power_mgr_state_name(power_state_t state);
+
+/**
+ * @brief Return a human-readable string for a @ref power_cause_t value.
+ *
+ * @param[in] cause Transition cause enum value.
+ * @return Null-terminated static string label.
+ */
+const char *power_mgr_cause_name(power_cause_t cause);
+
+#if POWER_DIAG_LOG
+/**
+ * @brief Print accumulated state dwell times and transition ring-buffer entries over stdio.
+ *
+ * @param[in] pm Pointer to the initialized @ref power_mgr_t instance.
+ */
+void power_mgr_dump_log(const power_mgr_t *pm);
+#endif
 
 #endif // POWER_MGR_H

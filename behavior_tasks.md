@@ -117,15 +117,15 @@ Replace blocking `sleep_ms(250)` delays and raw ADC thresholds with interrupt-dr
 **Exit:** Existing button (`GP15`) wakes device; restore clocks, drivers, display, and paused session within **≤ 500 ms** (including debounce).
 
 - [ ] **Task 6.1 — Implement pre-sleep peripheral & race-condition shutdown**
-  - [x] Stop `clk_adc` (via `pico_low_power`), disable USB/UART stdio, keep `GP25` LED OFF, gate OLED power-off (`B3` off, `B2` on), wait for `GP15` release if held, and guard the sleep-entry race window with `save_and_disable_interrupts()` + final `GP15`/flag check in `power_mgr_enter_dormant()`.
-  - [ ] Optional low-leakage pin audit: evaluate `low_power_set_pins_low_leakage_exclude_mask()` on hardware (`GP15`, `GP4`/`GP5`, `GP26`/`GP27`).
+  - [x] Stop `clk_adc` (via `pico_low_power`), disable USB/UART stdio (`POWER_DIAG_LOG=0`), keep `GP25` LED OFF, gate OLED power-off (`B3` off, `B2` on), wait for `GP15` release if held, and guard the sleep-entry race window directly on transition + `save_and_disable_interrupts()` check in `power_mgr_step()` / `power_mgr_enter_dormant()`.
+  - [x] Pre-dormant low-leakage pin setup: call `low_power_set_pins_low_leakage_exclude_mask(LOW_LEAKAGE_EXCLUDE_MASK)` before dormant sleep and restore I²C/ADC/LED/IRQ in `wake_restore_peripherals()` (pending hardware sleep-current verification).
 
 - [ ] **Task 6.2 — Enter RP2040 Dormant Mode**
   - [x] Enter Dormant mode via `low_power_dormant_until_gpio_pin_state(GP15, false, false, DORMANT_CLOCK_SOURCE_ROSC, NULL)` in [power_mgr.c](file:///Users/zsteinberg/UMD/ENPM818L/pixel-eater/low-power/src/power_mgr/power_mgr.c).
   - [ ] Hardware-verify `edge = false` (low level) vs. `edge = true` (falling edge) on battery power and confirm SRAM session state survives Dormant mode cleanly.
 
 - [ ] **Task 6.3 — Implement post-wake clock, driver, and display restoration**
-  - [x] Let `pico_low_power` run `runtime_init_clocks()`, run `wake_restore_peripherals()` (re-init ADC, 400 kHz I²C, and `GP15` GPIO IRQ), debounce `20 ms` + consume wake press, restore OLED (`ssd1306_poweron` + `ssd1306_show` for `B3`), reset `last_input_time`, and log wake transition.
+  - [x] Let `pico_low_power` run `runtime_init_clocks()`, run `wake_restore_peripherals()` (re-init ADC, 400 kHz I²C + pins, LED OFF, and `GP15` GPIO IRQ), debounce `20 ms` + consume wake press, restore OLED (`ssd1306_poweron` + single clean `render_screen_frame()` redraw in `main.c`), reset `last_input_time`, and log wake transition (plus optional `-DPOWER_DIAG_LOG=1` RAM telemetry dump).
   - [ ] Hardware-verify wake latency ≤ 500 ms on battery power.
 
 ---

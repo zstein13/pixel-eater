@@ -20,9 +20,18 @@
 #define BUTTON_DEBOUNCE_US 20000  // 20 ms contact-bounce lockout window
 #define ACTIVE_FRAME_PERIOD_MS 33 // ~30 Hz update rate (>= 20 Hz required)
 
+// Keep active game/board pins intact during pre-dormant low-leakage setup:
+// I2C (GP4, GP5), wake button (GP15), Pico power/LED/VSYS pins (GP23, GP24,
+// GP25, GP29), and joystick ADC inputs (GP26, GP27).
+#define LOW_LEAKAGE_EXCLUDE_MASK                                               \
+  ((1u << I2C_SDA) | (1u << I2C_SCL) | (1u << PAUSE_BUTTON_PIN) |              \
+   (1u << 23u) | (1u << 24u) | (1u << PICO_DEFAULT_LED_PIN) |                  \
+   (1u << JOYSTICK_Y_PIN) | (1u << JOYSTICK_X_PIN) | (1u << 29u))
+
 // Interrupt-driven debounced button state
 static volatile bool g_button_irq_event = false;
 static bool g_button_is_down = false;
+static bool g_button_debounce_armed = false;
 static absolute_time_t g_last_button_irq_time;
 
 // Initialize ADC with the joystick pins
@@ -67,7 +76,8 @@ static void button_gpio_irq_callback(uint gpio, uint32_t events) {
   }
 
   absolute_time_t now = get_absolute_time();
-  if (absolute_time_diff_us(g_last_button_irq_time, now) < BUTTON_DEBOUNCE_US) {
+  if (g_button_debounce_armed &&
+      absolute_time_diff_us(g_last_button_irq_time, now) < BUTTON_DEBOUNCE_US) {
     return;
   }
 
@@ -75,6 +85,7 @@ static void button_gpio_irq_callback(uint gpio, uint32_t events) {
   if (pin_down != g_button_is_down) {
     g_button_is_down = pin_down;
     g_last_button_irq_time = now;
+    g_button_debounce_armed = true;
     if (pin_down) {
       g_button_irq_event = true;
       __sev();
@@ -84,6 +95,7 @@ static void button_gpio_irq_callback(uint gpio, uint32_t events) {
 
 static void init_button_irq(void) {
   g_button_is_down = !gpio_get(PAUSE_BUTTON_PIN);
+  g_button_debounce_armed = false;
   g_last_button_irq_time = nil_time;
   g_button_irq_event = false;
   gpio_set_irq_enabled_with_callback(
@@ -104,6 +116,11 @@ static void wake_restore_peripherals(void *ctx) {
   (void)ctx;
   init_joyStick();
   i2c_init(i2c_default, 400 * 1000);
+  gpio_set_function(I2C_SDA, GPIO_FUNC_I2C);
+  gpio_set_function(I2C_SCL, GPIO_FUNC_I2C);
+  gpio_pull_up(I2C_SDA);
+  gpio_pull_up(I2C_SCL);
+  gpio_put(PICO_DEFAULT_LED_PIN, 0);
   init_button_irq();
 }
 
@@ -238,6 +255,22 @@ void play_frame(ssd1306_t *display, game_state_t *game, Pixel move,
   }
 }
 
+// Render the active UI/game screen frame and handle screen-state transitions
+static void render_screen_frame(ssd1306_t *display, game_state_t *game,
+                                Pixel move, bool button_pressed) {
+  switch (game->screen_state) {
+  case START:
+    start_frame(display, game, button_pressed);
+    break;
+  case PAUSE:
+    pause_frame(display, game, move, button_pressed);
+    break;
+  case PLAY:
+    play_frame(display, game, move, button_pressed);
+    break;
+  }
+}
+
 // Scan the I2C bus and return the address found (or 0 if none)
 uint8_t scan_i2c(void) {
   uint8_t found_addr = 0;
@@ -252,7 +285,9 @@ uint8_t scan_i2c(void) {
 }
 
 int main(void) {
+#if POWER_DIAG_LOG
   stdio_init_all();
+#endif
 
   game_state_t game;
   game_state_init(&game, GAME_RNG_DEFAULT_SEED);
@@ -301,7 +336,8 @@ int main(void) {
   // Initialize centralized power manager
   power_mgr_t pm;
   power_mgr_init(&pm, PAUSE_BUTTON_PIN, PICO_DEFAULT_LED_PIN,
-                 &g_button_irq_event, wake_restore_peripherals, NULL);
+                 LOW_LEAKAGE_EXCLUDE_MASK, &g_button_irq_event,
+                 wake_restore_peripherals, NULL);
 
   // Main non-blocking superloop
   while (true) {
@@ -314,23 +350,46 @@ int main(void) {
     }
     bool joystick_active = (move.x != 0 || move.y != 0);
 
+    power_state_t prev_state = pm.state;
+#if POWER_DIAG_LOG
+    uint32_t prev_wake_count = pm.sleep_wake_count;
+#endif
+
     // Delegate power transitions, sleep, and wake restoration to power_mgr
-    if (power_mgr_step(&pm, &game, &display, joystick_active, button_pressed)) {
+    bool skip_active_input =
+        power_mgr_step(&pm, &game, &display, joystick_active, button_pressed);
+
+    if (prev_state != POWER_ACTIVE && pm.state == POWER_ACTIVE) {
+      // Woke from IDLE or SLEEP: render the restored frame once with neutral
+      // inputs so the wake action is consumed cleanly.
+      render_screen_frame(&display, &game, (Pixel){0, 0}, false);
+#if POWER_DIAG_LOG
+      if (pm.sleep_wake_count != prev_wake_count) {
+        // Give USB CDC time to re-enumerate after dormant stdio_usb_init().
+        sleep_ms(1000);
+      }
+      power_mgr_dump_log(&pm);
+#endif
+      continue;
+    }
+
+    if (prev_state == POWER_ACTIVE && pm.state == POWER_IDLE) {
+#if !POWER_USE_OLED_GATING
+      // Keep B0/B2 on-screen UI synced with paused game state while OLED stays on.
+      render_screen_frame(&display, &game, (Pixel){0, 0}, false);
+#endif
+#if POWER_DIAG_LOG
+      power_mgr_dump_log(&pm);
+#endif
+      continue;
+    }
+
+    if (skip_active_input) {
       continue;
     }
 
     // Advance active screen frame
-    switch (game.screen_state) {
-    case START:
-      start_frame(&display, &game, button_pressed);
-      break;
-    case PAUSE:
-      pause_frame(&display, &game, move, button_pressed);
-      break;
-    case PLAY:
-      play_frame(&display, &game, move, button_pressed);
-      break;
-    }
+    render_screen_frame(&display, &game, move, button_pressed);
 
     // Pace active loop at ~30 Hz; wait lightly for B2/B3 or stay awake for B0/B1
     absolute_time_t next_tick =

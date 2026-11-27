@@ -34,6 +34,7 @@ pico_sdk_init()
 #   2 = B2 (CPU sleep: light sleep at 10 s, dormant at 60 s, OLED on)
 #   3 = B3 (Combined: display gating + CPU light sleep + dormant)
 set(POWER_BUILD 3 CACHE STRING "Power build variant (0=B0, 1=B1, 2=B2, 3=B3)")
+set(POWER_DIAG_LOG 0 CACHE STRING "Enable USB stdio RAM telemetry dump (0=off, 1=on)")
 
 add_executable(pixel_eater
     src/main.c
@@ -45,6 +46,7 @@ add_executable(pixel_eater
 
 target_compile_definitions(pixel_eater PRIVATE
     POWER_BUILD=${POWER_BUILD}
+    POWER_DIAG_LOG=${POWER_DIAG_LOG}
 )
 
 target_include_directories(pixel_eater PRIVATE
@@ -61,7 +63,11 @@ target_link_libraries(pixel_eater
     hardware_timer
 )
 
-pico_enable_stdio_usb(pixel_eater 0)
+if(POWER_DIAG_LOG)
+    pico_enable_stdio_usb(pixel_eater 1)
+else()
+    pico_enable_stdio_usb(pixel_eater 0)
+endif()
 pico_enable_stdio_uart(pixel_eater 0)
 
 pico_add_extra_outputs(pixel_eater)
