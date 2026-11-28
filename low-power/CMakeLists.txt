@@ -35,18 +35,23 @@ pico_sdk_init()
 #   3 = B3 (Combined: display gating + CPU light sleep + dormant)
 set(POWER_BUILD 3 CACHE STRING "Power build variant (0=B0, 1=B1, 2=B2, 3=B3)")
 set(POWER_DIAG_LOG 0 CACHE STRING "Enable USB stdio RAM telemetry dump (0=off, 1=on)")
+set(POWER_REPLAY_MODE 0 CACHE STRING "Enable Experiment B deterministic 10-minute input replay (0=off, 1=on)")
+set(REPLAY_ACTIVE_DURATION_MS 120000 CACHE STRING "Active replay window duration in ms per phase (default 120000)")
 
 add_executable(pixel_eater
     src/main.c
     src/game-lib/dots.c
     src/game-lib/game.c
     src/power_mgr/power_mgr.c
+    src/replay/replay.c
     src/ssd1306-lib/ssd1306.c
 )
 
 target_compile_definitions(pixel_eater PRIVATE
     POWER_BUILD=${POWER_BUILD}
     POWER_DIAG_LOG=${POWER_DIAG_LOG}
+    POWER_REPLAY_MODE=${POWER_REPLAY_MODE}
+    REPLAY_ACTIVE_DURATION_MS=${REPLAY_ACTIVE_DURATION_MS}
 )
 
 target_include_directories(pixel_eater PRIVATE

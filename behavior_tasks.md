@@ -136,7 +136,7 @@ Replace blocking `sleep_ms(250)` delays and raw ADC thresholds with interrupt-dr
   - Dedicate a spare GPIO pin as a timing marker for Experiment C:
     - **Wake latency (target ≤ 500 ms incl. debounce):** Assert marker HIGH inside the wake path / button IRQ handler; pull LOW immediately after `ssd1306_show()` finishes transmitting the restored frame over I²C.
     - **Input response latency (target ≤ 100 ms):** Assert marker HIGH when joystick/button threshold triggers in `ACTIVE` or `IDLE`; pull LOW after `ssd1306_show()` completes.
-  - Add a compile-time/runtime deterministic input-replay hook for Experiment B (`0–120 s` active, `120–480 s` idle/sleep with injection disabled, `480–600 s` physical button wake + active replay).
+  - [x] Add a compile-time/runtime deterministic input-replay hook for Experiment B (`-DPOWER_REPLAY_MODE=1` in [replay.h](file:///Users/zsteinberg/UMD/ENPM818L/pixel-eater/low-power/src/replay/replay.h) / [replay.c](file:///Users/zsteinberg/UMD/ENPM818L/pixel-eater/low-power/src/replay/replay.c): `0–120 s` active, `120–480 s` idle/sleep with injection disabled, `480–600 s` physical button wake + wake-anchored active replay).
 
 - [ ] **Task 7.2 — Execute Experiment A edge-case & endurance tests**
   - Verify `10 s ± 1 s` `ACTIVE` → `IDLE` transition and `60 s ± 1 s` (from last valid input) `IDLE` → `SLEEP` transition.

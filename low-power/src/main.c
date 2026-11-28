@@ -5,6 +5,7 @@
 #include "hardware/sync.h"
 #include "pico/time.h"
 #include "power_mgr/power_mgr.h"
+#include "replay/replay.h"
 #include "ssd1306-lib/ssd1306.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -339,6 +340,10 @@ int main(void) {
                  LOW_LEAKAGE_EXCLUDE_MASK, &g_button_irq_event,
                  wake_restore_peripherals, NULL);
 
+  // Initialize Experiment B deterministic input replay (no-op when disabled)
+  replay_t replay;
+  replay_init(&replay);
+
   // Main non-blocking superloop
   while (true) {
     absolute_time_t tick_start = get_absolute_time();
@@ -348,6 +353,7 @@ int main(void) {
     if (pm.state != POWER_SLEEP) {
       move = readJoyStick();
     }
+    replay_apply_input(&replay, pm.state, &move, &button_pressed);
     bool joystick_active = (move.x != 0 || move.y != 0);
 
     power_state_t prev_state = pm.state;
@@ -370,6 +376,7 @@ int main(void) {
       }
       power_mgr_dump_log(&pm);
 #endif
+      replay_on_wake(&replay);
       continue;
     }
 
