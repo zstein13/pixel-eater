@@ -131,6 +131,18 @@ Collect **3 independent `>= 30 s` CSV logs** (`>= 600` rows each at `20 Hz`) for
 | **`B2`** | `Active`, `Idle`, `Sleep` | **Active:** Same static `PLAY` scene.<br>**Idle:** `10–60 s` window (`OLED ON`, `40 ms` light sleep — record `>= 30 s` inside this `50 s` window).<br>**Sleep:** Wait `>= 60 s` (`OLED ON`, RP2040 dormant). | `b2_active_run{1..3}.csv`, `b2_idle_run{1..3}.csv`, `b2_sleep_run{1..3}.csv` |
 | **`B3`** | `Active`, `Idle`, `Sleep` | **Active:** Same static `PLAY` scene.<br>**Idle:** `10–60 s` window (`OLED OFF`, `40 ms` light sleep).<br>**Sleep:** Wait `>= 60 s` (`OLED OFF`, RP2040 dormant). | `b3_active_run{1..3}.csv`, `b3_idle_run{1..3}.csv`, `b3_sleep_run{1..3}.csv` |
 
+**Automated Capture (Recommended — writes all `30 s` CSVs with exact filenames):**
+Run [`scripts/capture_csv.py`](scripts/capture_csv.py) from the repo root for whichever build is currently flashed on the Pico (keeps the Seeeduino serial port open between runs and prints mean/range summaries immediately):
+
+```zsh
+python3 scripts/capture_csv.py steady --build off
+python3 scripts/capture_csv.py steady --build b0
+python3 scripts/capture_csv.py steady --build b1
+python3 scripts/capture_csv.py steady --build b2
+python3 scripts/capture_csv.py steady --build b3
+```
+*(Pass `--state sleep --run 2` to redo a single run, or `--port /dev/cu.usbserial-...` if multiple serial devices are connected.)*
+
 **Important Fairness Rules:**
 - Keep the OLED image identical (e.g., `START` screen or static `PLAY` screen at `score = 0` with `GAME_RNG_DEFAULT_SEED`) across all display-on comparisons (`B0`–`B3` Active, `B0`/`B2` Idle, `B2` Sleep).
 - For each run, record: CSV file (`timestamp_ms, bus_voltage_mV, current_mA, power_mW`), mean & min–max range, and battery `V_bus`.
@@ -203,6 +215,15 @@ Use the exact **Section 1** inline wiring (`ENABLE_WAKE_TRIGGER 0` in `wattmeter
 *(Alternatively, if using `WAKE_TRIGGER_ACTIVE_HIGH 0` with no transistor, you MUST set the Seeeduino `5V`/`3V3` switch to **`3V3`** before connecting `D4` directly to `GP15`.)*
 
 ### Run Procedure & What to Collect (`12` Runs Total)
+You can automate the `600 s` CSV captures (including automatic `t_0` detection when flipping the switch `ON`, `480 s` wake prompt, and `# EVENT` logging) with [`scripts/capture_csv.py`](scripts/capture_csv.py):
+
+```zsh
+python3 scripts/capture_csv.py exp-b --build b0   # writes b0_cycle_run1..3.csv
+python3 scripts/capture_csv.py exp-b --build b1
+python3 scripts/capture_csv.py exp-b --build b2
+python3 scripts/capture_csv.py exp-b --build b3
+```
+
 For each build (`B0`, `B1`, `B2`, `B3`), perform **3 independent 600 s runs**:
 1. Disconnect Pico USB, leave physical joystick untouched/centered, verify `SPST` battery switch is `OFF`.
 2. Start CSV capture on Mac (`data/exp_b/b{0..3}_cycle_run{1..3}.csv`) confirming `~0 mA`.
