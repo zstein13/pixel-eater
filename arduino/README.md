@@ -5,7 +5,7 @@ Sketches for the **Seeeduino V4.3** (`ATmega328P`, `arduino:avr:uno`) and **DFRo
 ## Sketches
 
 - **[`ina219_diag/ina219_diag.ino`](ina219_diag/ina219_diag.ino):** Scans the I²C bus (`0x03..0x77`), auto-detects the `SEN0291` address (`0x45`/`0x40`/`0x41`/`0x44`), and prints 1 Hz `bus_mV`, `shunt_drop_mV`, `I_shunt`, `I_lib`, and `P_calc` diagnostics for wiring, zero-current, and DMM calibration checks.
-- **[`wattmeter_logger/wattmeter_logger.ino`](wattmeter_logger/wattmeter_logger.ino):** Streams `20 Hz` (`50 ms`) CSV rows (`timestamp_ms,bus_voltage_mV,current_mA,power_mW`) at `115200` baud using `getShuntVoltage_mV() / 0.100 ohm` (`0.1 mA` / `~0.45 mW` resolution). Automatically detects `t0` when `Vbus >= 1500 mV` (battery switch `ON`) and emits Experiment B cues at `t0 + 480 s` (`LED_BUILTIN` + optional safe wake trigger) and `t0 + 600 s`.
+- **[`wattmeter_logger/wattmeter_logger.ino`](wattmeter_logger/wattmeter_logger.ino):** Streams `20 Hz` (`50 ms`) CSV rows (`timestamp_ms,bus_voltage_mV,current_mA,power_mW`) at `115200` baud using `getShuntVoltage_mV() / 0.010 ohm` (`1.0 mA` / `~4.6 mW` resolution). Automatically detects `t0` when `Vbus >= 1500 mV` (battery switch `ON`) and emits Experiment B cues at `t0 + 480 s` (`LED_BUILTIN` + optional safe wake trigger) and `t0 + 600 s`.
 - **[`latency_probe/latency_probe.ino`](latency_probe/latency_probe.ino):** Optional Experiment C `4 us`-resolution interrupt counter (`D2` / `INT0` on Pico timing marker, `D3` / `INT1` on `GP15`) for measuring wake (`<= 500 ms`) and input (`<= 100 ms`) latencies with running `min/mean/max` summaries.
 
 ---
@@ -40,8 +40,8 @@ Sketches for the **Seeeduino V4.3** (`ATmega328P`, `arduino:avr:uno`) and **DFRo
 Before logging experimental data, record these values for your final report:
 
 1. **Seeeduino V4.3:** Confirm `5V`/`3V3` slide switch position and macOS USB port (`/dev/cu.usbserial-*` or `/dev/cu.usbmodem*`).
-2. **SEN0291 Wattmeter:** Note `A0`/`A1` DIP switch position (or detected address from `ina219_diag`), verify the SMD shunt marking (`R100` = `0.100 ohm`), confirm `0.0 mA` when the battery switch is `OFF`, and note `shunt_drop_mV` under active load (and optional series DMM comparison to tune `SHUNT_SCALE`).
-3. **Sleep noise floor:** Observe `ina219_diag` while `B3` is in `SLEEP`; confirm whether `0.1 mA` shunt steps and `12-bit x 8` averaging (`20 Hz`) are steady or need higher averaging (`eIna219AdcSample_16` / `32`).
+2. **SEN0291 Wattmeter:** Note `A0`/`A1` DIP switch position (or detected address from `ina219_diag`), verify the SMD shunt marking (`R010` = `0.010 ohm`), confirm `~0 mA` when the battery switch is `OFF`, and note `shunt_drop_mV` under active load (and optional series DMM comparison to tune `SHUNT_SCALE`).
+3. **Sleep noise floor:** Observe `ina219_diag` while `B3` is in `SLEEP`; confirm whether `1.0 mA` shunt steps and `12-bit x 8` averaging (`20 Hz`) are steady or need higher averaging (`eIna219AdcSample_16` / `32`).
 
 ---
 

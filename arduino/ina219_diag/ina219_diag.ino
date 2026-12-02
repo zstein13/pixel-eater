@@ -14,8 +14,8 @@
 #include <DFRobot_INA219.h>
 #include <Wire.h>
 
-// Standard DFRobot SEN0291 onboard shunt resistor marking is R100 (0.100 ohm).
-static const float SHUNT_OHMS = 0.100f;
+// Standard DFRobot SEN0291 onboard shunt resistor marking is R010 (0.010 ohm).
+static const float SHUNT_OHMS = 0.010f;
 static const unsigned long PRINT_PERIOD_MS = 1000UL;
 
 static const uint8_t kCandidateAddrs[] = {
@@ -66,8 +66,8 @@ static bool initDetectedINA219(void) {
       g_ina = &g_ina_pool[i];
       g_detected_addr = kCandidateAddrs[i];
 
-      // Configure 16 V bus range, +/-40 mV shunt range (400 mA max on 0.1 ohm,
-      // 10 uV = 0.1 mA resolution), and 12-bit 8-sample hardware averaging.
+      // Configure 16 V bus range, +/-40 mV shunt range (4000 mA max on 0.010 ohm,
+      // 10 uV = 1.0 mA resolution), and 12-bit 8-sample hardware averaging.
       g_ina->setBRNG(DFRobot_INA219::eIna219BusVolRange_16V);
       g_ina->setPGA(DFRobot_INA219::eIna219PGABits_1);
       g_ina->setBADC(DFRobot_INA219::eIna219AdcBits_12,

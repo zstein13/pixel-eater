@@ -9,8 +9,9 @@
  *
  * Why shunt-derived current/power is used:
  *   DFRobot_INA219::getCurrent_mA() has 1 mA steps and getPower_mW() has 20 mW
- *   steps. Reading getShuntVoltage_mV() across the 0.100 ohm SEN0291 shunt
- *   gives 10 uV (0.1 mA) current resolution and ~0.45 mW power resolution.
+ *   steps. Reading getShuntVoltage_mV() across the 0.010 ohm (R010) SEN0291
+ *   shunt gives 10 uV (1.0 mA) current resolution and ~4.6 mW power resolution
+ *   while supporting SHUNT_SCALE and zero-offset calibration.
  *
  * Serial commands:
  *   'r' -> Reset Experiment B t0 timer to current millis()
@@ -25,7 +26,7 @@
 #define SAMPLE_PERIOD_MS 50UL        // 20 Hz sampling (within 10-20 Hz spec)
 #endif
 #ifndef SHUNT_OHMS
-#define SHUNT_OHMS 0.100f            // SEN0291 R100 shunt resistor (ohms)
+#define SHUNT_OHMS 0.010f            // SEN0291 R010 shunt resistor (ohms)
 #endif
 #ifndef SHUNT_SCALE
 #define SHUNT_SCALE 1.000f           // Optional DMM calibration gain multiplier
