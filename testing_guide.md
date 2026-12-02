@@ -199,13 +199,20 @@ Verify state transition timing (`10 s ± 1 s`, `60 s ± 1 s`), input edge cases,
 Measure whole-device energy ($E_{\text{cycle}}$), average power, and relative savings over the standardized `600 s` usage profile across all four builds.
 
 ### What to Flash
-- **Pico (4 builds, run 3 cycles each):**
-  - `B0`: `cmake -B build -G Ninja -DPOWER_BUILD=0 -DPOWER_DIAG_LOG=0 -DPOWER_REPLAY_MODE=1`
-  - `B1`: `cmake -B build -G Ninja -DPOWER_BUILD=1 -DPOWER_DIAG_LOG=0 -DPOWER_REPLAY_MODE=1`
-  - `B2`: `cmake -B build -G Ninja -DPOWER_BUILD=2 -DPOWER_DIAG_LOG=0 -DPOWER_REPLAY_MODE=1`
-  - `B3`: `cmake -B build -G Ninja -DPOWER_BUILD=3 -DPOWER_DIAG_LOG=0 -DPOWER_REPLAY_MODE=1`
-  *(Optional pre-check: flash `B3` with `-DPOWER_DIAG_LOG=1 -DPOWER_REPLAY_MODE=1 -DREPLAY_ACTIVE_DURATION_MS=15000` over USB once beforehand to preview replay phase transitions, then switch back to `-DPOWER_DIAG_LOG=0` and default `120000 ms` for real runs.)*
-- **Seeeduino V4.3:** Flash [`arduino/wattmeter_logger/wattmeter_logger.ino`](arduino/wattmeter_logger/wattmeter_logger.ino) (`115200` baud).
+- **Pico (4 builds, flashed sequentially from the repo root; turn battery switch `OFF` before plugging Pico USB):**
+  ```zsh
+  # Replace POWER_BUILD=3 with 0, 1, or 2 for B0, B1, or B2:
+  cmake -S low-power -B low-power/build -G Ninja -DPOWER_BUILD=3 -DPOWER_DIAG_LOG=0 -DPOWER_REPLAY_MODE=1
+  cmake --build low-power/build
+  ```
+  *(Flash `low-power/build/pixel_eater.uf2` to the Pico, then unplug Pico USB before switching battery `ON`. Optional pre-check: flash `B3` with `-DPOWER_DIAG_LOG=1 -DPOWER_REPLAY_MODE=1 -DREPLAY_ACTIVE_DURATION_MS=15000` over USB once beforehand to preview replay phase transitions, then switch back to `-DPOWER_DIAG_LOG=0` and default `120000 ms` for real runs.)*
+- **Seeeduino V4.3:** Ensure [`arduino/wattmeter_logger/wattmeter_logger.ino`](arduino/wattmeter_logger/wattmeter_logger.ino) (`115200` baud) is flashed and any Serial Monitor is closed:
+  ```zsh
+  CLI="/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli"
+  PORT=(/dev/cu.usbserial-*(N) /dev/cu.usbmodem*(N))
+  PORT="${PORT[1]:?No /dev/cu.usbserial-* or /dev/cu.usbmodem* device found}"
+  "$CLI" upload -p "$PORT" --fqbn arduino:avr:uno arduino/wattmeter_logger
+  ```
 
 ### Connected Hardware & Wiring Diagram
 
@@ -256,13 +263,28 @@ Measure `>= 10` button-wake latencies (`<= 500 ms` target), `>= 10` input-respon
 > **Current Firmware Note:** The opt-in Pico GPIO timing-marker pin listed in [`next_steps.md`](next_steps.md#L30) is **not yet implemented** in `low-power/`. Choose either **Method C1** (implement a spare marker GPIO in `low-power/` + connect `arduino/latency_probe` or a logic analyzer/oscilloscope) or **Method C2** (justified high-fps video method, requiring no extra Pico firmware changes).
 
 ### What to Flash
-- **Pico:**
-  - **Wake Latency (`<= 500 ms`):** `B2` and `B3` (`-DPOWER_BUILD=2|3 -DPOWER_DIAG_LOG=0 -DPOWER_REPLAY_MODE=0`).
-  - **Input Latency (`<= 100 ms`):** `B0`–`B3` (`-DPOWER_DIAG_LOG=0 -DPOWER_REPLAY_MODE=0`).
-  - **Voltage Droop Check:** `B3` (`-DPOWER_BUILD=3 -DPOWER_DIAG_LOG=0 -DPOWER_REPLAY_MODE=0`).
+- **Pico (from the repo root; turn battery switch `OFF` before plugging Pico USB):**
+  ```zsh
+  # Wake Latency (B3 and B2), Input Latency (B0-B3), and Voltage Droop (B3):
+  cmake -S low-power -B low-power/build -G Ninja -DPOWER_BUILD=3 -DPOWER_DIAG_LOG=0 -DPOWER_REPLAY_MODE=0
+  cmake --build low-power/build
+  ```
+  *(Swap `POWER_BUILD=3` for `2` when checking `B2` wake/input latency, or `0`/`1` for `B0`/`B1` input latency.)*
 - **Seeeduino V4.3:**
-  - For **Method C1 (Latency Counter):** Flash [`arduino/latency_probe/latency_probe.ino`](arduino/latency_probe/latency_probe.ino) (`115200` baud).
-  - For **Voltage Droop Check:** Flash [`arduino/wattmeter_logger/wattmeter_logger.ino`](arduino/wattmeter_logger/wattmeter_logger.ino) (or use an oscilloscope directly on `VSYS` Pin 39 / `3V3` Pin 36).
+  - **For Method C1 (`latency_probe.ino`)** *(set Seeeduino `5V`/`3V3` switch to **`3V3`** first if wiring `D2`/`D3` to Pico)*:
+    ```zsh
+    CLI="/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli"
+    PORT=(/dev/cu.usbserial-*(N) /dev/cu.usbmodem*(N))
+    PORT="${PORT[1]:?No /dev/cu.usbserial-* or /dev/cu.usbmodem* device found}"
+    "$CLI" upload -p "$PORT" --fqbn arduino:avr:uno arduino/latency_probe
+    ```
+  - **For Voltage Droop Check (or Method C2 Video + Power Trace)** *(uses [`wattmeter_logger.ino`](arduino/wattmeter_logger/wattmeter_logger.ino))*:
+    ```zsh
+    CLI="/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli"
+    PORT=(/dev/cu.usbserial-*(N) /dev/cu.usbmodem*(N))
+    PORT="${PORT[1]:?No /dev/cu.usbserial-* or /dev/cu.usbmodem* device found}"
+    "$CLI" upload -p "$PORT" --fqbn arduino:avr:uno arduino/wattmeter_logger
+    ```
 
 ### Connected Hardware & Wiring Diagrams
 
@@ -295,6 +317,16 @@ Measure `>= 10` button-wake latencies (`<= 500 ms` target), `>= 10` input-respon
    - Report **all 10+ values**, **mean**, **max observed latency** (target `<= 100 ms`), and **method resolution**.
 3. **Supply Voltage Stability:**
    - Record minimum observed `V_bus` (`VSYS`) and `3V3(OUT)` during startup, wake, and display refresh; confirm `V_bus` stays comfortably above RP2040 minimum (`>= 1.8 V`) with zero brownout resets.
+
+**Capture Commands (Serial Monitor closed):**
+```zsh
+# Voltage droop trace across cold boot -> Active -> Sleep (60 s) -> GP15 wake (ctrl+C to stop):
+python3 scripts/capture_csv.py single --out data/exp_c/droop_trace.csv --duration 0 --wait-power-on --keep-comments
+
+# Only if using Method C1 (latency_probe.ino flashed on Seeeduino; Ctrl+C after 10+ samples):
+python3 scripts/capture_csv.py single --out data/exp_c/wake_latency_b3.csv --duration 0 --raw
+python3 scripts/capture_csv.py single --out data/exp_c/input_latency_b3.csv --duration 0 --raw
+```
 
 ---
 

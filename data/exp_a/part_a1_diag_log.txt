@@ -1,0 +1,67 @@
+
+=== POWER_MGR LOG (POWER_BUILD=3) ===
+state=ACTIVE wakes=1 transitions=3
+dwell_ms: ACTIVE=10032 IDLE=49978 SLEEP(sw_overhead)=0
+  [0] ACTIVE -> IDLE (INACTIVITY_10S) prev_dwell=10032 ms
+  [1] IDLE -> SLEEP (INACTIVITY_60S) prev_dwell=49978 ms
+  [2] SLEEP -> ACTIVE (BUTTON) prev_dwell=0 ms
+======================================
+
+=== POWER_MGR LOG (POWER_BUILD=3) ===
+state=IDLE wakes=1 transitions=4
+dwell_ms: ACTIVE=36251 IDLE=49978 SLEEP(sw_overhead)=0
+  [0] ACTIVE -> IDLE (INACTIVITY_10S) prev_dwell=10032 ms
+  [1] IDLE -> SLEEP (INACTIVITY_60S) prev_dwell=49978 ms
+  [2] SLEEP -> ACTIVE (BUTTON) prev_dwell=0 ms
+  [3] ACTIVE -> IDLE (INACTIVITY_10S) prev_dwell=26218 ms
+======================================
+
+=== POWER_MGR LOG (POWER_BUILD=3) ===
+state=ACTIVE wakes=2 transitions=6
+dwell_ms: ACTIVE=36251 IDLE=99957 SLEEP(sw_overhead)=0
+  [0] ACTIVE -> IDLE (INACTIVITY_10S) prev_dwell=10032 ms
+  [1] IDLE -> SLEEP (INACTIVITY_60S) prev_dwell=49978 ms
+  [2] SLEEP -> ACTIVE (BUTTON) prev_dwell=0 ms
+  [3] ACTIVE -> IDLE (INACTIVITY_10S) prev_dwell=26218 ms
+  [4] IDLE -> SLEEP (INACTIVITY_60S) prev_dwell=49978 ms
+  [5] SLEEP -> ACTIVE (BUTTON) prev_dwell=0 ms
+======================================
+
+=== POWER_MGR LOG (POWER_BUILD=3) ===
+state=IDLE wakes=2 transitions=7
+dwell_ms: ACTIVE=67924 IDLE=99957 SLEEP(sw_overhead)=0
+  [0] ACTIVE -> IDLE (INACTIVITY_10S) prev_dwell=10032 ms
+  [1] IDLE -> SLEEP (INACTIVITY_60S) prev_dwell=49978 ms
+  [2] SLEEP -> ACTIVE (BUTTON) prev_dwell=0 ms
+  [3] ACTIVE -> IDLE (INACTIVITY_10S) prev_dwell=26218 ms
+  [4] IDLE -> SLEEP (INACTIVITY_60S) prev_dwell=49978 ms
+  [5] SLEEP -> ACTIVE (BUTTON) prev_dwell=0 ms
+  [6] ACTIVE -> IDLE (INACTIVITY_10S) prev_dwell=31673 ms
+======================================
+
+=== POWER_MGR LOG (POWER_BUILD=3) ===
+state=ACTIVE wakes=2 transitions=8
+dwell_ms: ACTIVE=67924 IDLE=112483 SLEEP(sw_overhead)=0
+  [0] ACTIVE -> IDLE (INACTIVITY_10S) prev_dwell=10032 ms
+  [1] IDLE -> SLEEP (INACTIVITY_60S) prev_dwell=49978 ms
+  [2] SLEEP -> ACTIVE (BUTTON) prev_dwell=0 ms
+  [3] ACTIVE -> IDLE (INACTIVITY_10S) prev_dwell=26218 ms
+  [4] IDLE -> SLEEP (INACTIVITY_60S) prev_dwell=49978 ms
+  [5] SLEEP -> ACTIVE (BUTTON) prev_dwell=0 ms
+  [6] ACTIVE -> IDLE (INACTIVITY_10S) prev_dwell=31673 ms
+  [7] IDLE -> ACTIVE (JOYSTICK) prev_dwell=12526 ms
+======================================
+
+=== POWER_MGR LOG (POWER_BUILD=3) ===
+state=IDLE wakes=2 transitions=9
+dwell_ms: ACTIVE=78842 IDLE=112483 SLEEP(sw_overhead)=0
+  [0] ACTIVE -> IDLE (INACTIVITY_10S) prev_dwell=10032 ms
+  [1] IDLE -> SLEEP (INACTIVITY_60S) prev_dwell=49978 ms
+  [2] SLEEP -> ACTIVE (BUTTON) prev_dwell=0 ms
+  [3] ACTIVE -> IDLE (INACTIVITY_10S) prev_dwell=26218 ms
+  [4] IDLE -> SLEEP (INACTIVITY_60S) prev_dwell=49978 ms
+  [5] SLEEP -> ACTIVE (BUTTON) prev_dwell=0 ms
+  [6] ACTIVE -> IDLE (INACTIVITY_10S) prev_dwell=31673 ms
+  [7] IDLE -> ACTIVE (JOYSTICK) prev_dwell=12526 ms
+  [8] ACTIVE -> IDLE (INACTIVITY_10S) prev_dwell=10918 ms
+======================================

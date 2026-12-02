@@ -1,0 +1,48 @@
+category,item,build,check_1,check_2,result,notes
+timing,active_to_idle_10s,B3,dwell_s=10,oled_off=Y,PASS,target 10s +/- 1s (stopwatch on battery)
+timing,idle_to_sleep_60s,B3,dwell_s=60,dormant_confirmed=Y,PASS,target 60s +/- 1s from last input
+edge_case,joystick_wake_from_idle,B3,woke_to_pause=Y,controls_ok=Y,PASS,
+edge_case,centered_joystick_noise_immunity,B3,tapped_breadboard=Y,reached_sleep_60s=Y,PASS,
+edge_case,held_gp15_past_60s,B3,held_across_60s=Y,no_wake_sleep_loop=Y,PASS,
+edge_case,input_at_60s_boundary,B3,pressed_at_60s=Y,clean_no_lockup=Y,PASS,
+edge_case,wake_press_consumption,B3,restored_pause=Y,continue_highlighted=Y,PASS,single GP15 wake press must not trigger Continue/Quit
+sleep_wake,cycle_1,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_2,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_3,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_4,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_5,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_6,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_7,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_8,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_9,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_10,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_11,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_12,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_13,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_14,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_15,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_16,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_17,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_18,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_19,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_20,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_21,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_22,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_23,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_24,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_25,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_26,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_27,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_28,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_29,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+sleep_wake,cycle_30,B3,wake_ok=Y,state_preserved=Y,PASS,score=7
+off_on,cycle_1,B3,clean_boot=Y,oled_i2c_ok=Y,PASS,3s OFF before ON
+off_on,cycle_2,B3,clean_boot=Y,oled_i2c_ok=Y,PASS,3s OFF before ON
+off_on,cycle_3,B3,clean_boot=Y,oled_i2c_ok=Y,PASS,3s OFF before ON
+off_on,cycle_4,B3,clean_boot=Y,oled_i2c_ok=Y,PASS,3s OFF before ON
+off_on,cycle_5,B3,clean_boot=Y,oled_i2c_ok=Y,PASS,3s OFF before ON
+off_on,cycle_6,B3,clean_boot=Y,oled_i2c_ok=Y,PASS,3s OFF before ON
+off_on,cycle_7,B3,clean_boot=Y,oled_i2c_ok=Y,PASS,3s OFF before ON
+off_on,cycle_8,B3,clean_boot=Y,oled_i2c_ok=Y,PASS,3s OFF before ON
+off_on,cycle_9,B3,clean_boot=Y,oled_i2c_ok=Y,PASS,3s OFF before ON
+off_on,cycle_10,B3,clean_boot=Y,oled_i2c_ok=Y,PASS,3s OFF before ON
