@@ -51,13 +51,13 @@
 //   WAKE_TRIGGER_ACTIVE_HIGH = 0 -> Open-drain OUTPUT LOW for 50 ms, then Hi-Z INPUT
 //                                   (ONLY use if Seeeduino 5V/3V3 switch is set to 3V3!).
 #ifndef ENABLE_WAKE_TRIGGER
-#define ENABLE_WAKE_TRIGGER 0
+#define ENABLE_WAKE_TRIGGER 1
 #endif
 #ifndef WAKE_TRIGGER_PIN
 #define WAKE_TRIGGER_PIN 4
 #endif
 #ifndef WAKE_TRIGGER_ACTIVE_HIGH
-#define WAKE_TRIGGER_ACTIVE_HIGH 1
+#define WAKE_TRIGGER_ACTIVE_HIGH 0
 #endif
 #ifndef WAKE_PULSE_MS
 #define WAKE_PULSE_MS 50UL
