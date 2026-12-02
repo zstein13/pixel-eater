@@ -260,16 +260,16 @@ For each build (`B0`, `B1`, `B2`, `B3`), perform **3 independent 600 s runs**:
 Measure `>= 10` button-wake latencies (`<= 500 ms` target), `>= 10` input-response latencies (`<= 100 ms` target), and check `VSYS` / `3V3` stability during startup, wake, and display refresh.
 
 > [!IMPORTANT]
-> **Current Firmware Note:** The opt-in Pico GPIO timing-marker pin listed in [`next_steps.md`](next_steps.md#L30) is **not yet implemented** in `low-power/`. Choose either **Method C1** (implement a spare marker GPIO in `low-power/` + connect `arduino/latency_probe` or a logic analyzer/oscilloscope) or **Method C2** (justified high-fps video method, requiring no extra Pico firmware changes).
+> **Method C1 (`GP14` Marker GPIO) vs. Method C2 (Video):** The opt-in `GP14` (Pin 19) timing marker is available behind `-DPOWER_LATENCY_PROBE=1` (defaults to `0` so `B0`–`B3` power builds are unaffected). Use either **Method C1** (`arduino/latency_probe` + `-DPOWER_LATENCY_PROBE=1` or logic analyzer) or **Method C2** (high-fps video, with `-DPOWER_LATENCY_PROBE=0`).
 
 ### What to Flash
 - **Pico (from the repo root; turn battery switch `OFF` before plugging Pico USB):**
   ```zsh
-  # Wake Latency (B3 and B2), Input Latency (B0-B3), and Voltage Droop (B3):
-  cmake -S low-power -B low-power/build -G Ninja -DPOWER_BUILD=3 -DPOWER_DIAG_LOG=0 -DPOWER_REPLAY_MODE=0
+  # Method C1 (GP14 latency marker enabled) for Wake Latency (B3/B2) and Input Latency (B0-B3):
+  cmake -S low-power -B low-power/build -G Ninja -DPOWER_BUILD=3 -DPOWER_DIAG_LOG=0 -DPOWER_REPLAY_MODE=0 -DPOWER_LATENCY_PROBE=1
   cmake --build low-power/build
   ```
-  *(Swap `POWER_BUILD=3` for `2` when checking `B2` wake/input latency, or `0`/`1` for `B0`/`B1` input latency.)*
+  *(Swap `POWER_BUILD=3` for `2` when checking `B2` wake/input latency, or `0`/`1` for `B0`/`B1` input latency. For **Voltage Droop** or **Method C2** without probe wiring, set `-DPOWER_LATENCY_PROBE=0`.)*
 - **Seeeduino V4.3:**
   - **For Method C1 (`latency_probe.ino`)** *(set Seeeduino `5V`/`3V3` switch to **`3V3`** first if wiring `D2`/`D3` to Pico)*:
     ```zsh

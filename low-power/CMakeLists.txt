@@ -37,6 +37,7 @@ set(POWER_BUILD 3 CACHE STRING "Power build variant (0=B0, 1=B1, 2=B2, 3=B3)")
 set(POWER_DIAG_LOG 0 CACHE STRING "Enable USB stdio RAM telemetry dump (0=off, 1=on)")
 set(POWER_REPLAY_MODE 0 CACHE STRING "Enable Experiment B deterministic 10-minute input replay (0=off, 1=on)")
 set(REPLAY_ACTIVE_DURATION_MS 120000 CACHE STRING "Active replay window duration in ms per phase (default 120000)")
+set(POWER_LATENCY_PROBE 0 CACHE STRING "Enable Experiment C GP14 latency marker output (0=off, 1=on)")
 
 add_executable(pixel_eater
     src/main.c
@@ -52,6 +53,7 @@ target_compile_definitions(pixel_eater PRIVATE
     POWER_DIAG_LOG=${POWER_DIAG_LOG}
     POWER_REPLAY_MODE=${POWER_REPLAY_MODE}
     REPLAY_ACTIVE_DURATION_MS=${REPLAY_ACTIVE_DURATION_MS}
+    POWER_LATENCY_PROBE=${POWER_LATENCY_PROBE}
 )
 
 target_include_directories(pixel_eater PRIVATE

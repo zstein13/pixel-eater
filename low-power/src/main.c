@@ -18,16 +18,26 @@
 #define I2C_SCL PICO_DEFAULT_I2C_SCL_PIN
 #define PAUSE_BUTTON_PIN 15
 #define PICO_DEFAULT_LED_PIN 25
+#ifndef POWER_LATENCY_PROBE
+#define POWER_LATENCY_PROBE 0
+#endif
+#define LATENCY_MARKER_PIN 14
 #define BUTTON_DEBOUNCE_US 20000  // 20 ms contact-bounce lockout window
 #define ACTIVE_FRAME_PERIOD_MS 33 // ~30 Hz update rate (>= 20 Hz required)
 
 // Keep active game/board pins intact during pre-dormant low-leakage setup:
 // I2C (GP4, GP5), wake button (GP15), Pico power/LED/VSYS pins (GP23, GP24,
-// GP25, GP29), and joystick ADC inputs (GP26, GP27).
+// GP25, GP29), joystick ADC inputs (GP26, GP27), and optional GP14 probe.
+#if POWER_LATENCY_PROBE
+#define LATENCY_PROBE_EXCLUDE_MASK (1u << LATENCY_MARKER_PIN)
+#else
+#define LATENCY_PROBE_EXCLUDE_MASK 0u
+#endif
 #define LOW_LEAKAGE_EXCLUDE_MASK                                               \
   ((1u << I2C_SDA) | (1u << I2C_SCL) | (1u << PAUSE_BUTTON_PIN) |              \
-   (1u << 23u) | (1u << 24u) | (1u << PICO_DEFAULT_LED_PIN) |                  \
-   (1u << JOYSTICK_Y_PIN) | (1u << JOYSTICK_X_PIN) | (1u << 29u))
+   LATENCY_PROBE_EXCLUDE_MASK | (1u << 23u) | (1u << 24u) |                    \
+   (1u << PICO_DEFAULT_LED_PIN) | (1u << JOYSTICK_Y_PIN) |                     \
+   (1u << JOYSTICK_X_PIN) | (1u << 29u))
 
 // Interrupt-driven debounced button state
 static volatile bool g_button_irq_event = false;
@@ -308,6 +318,12 @@ int main(void) {
   gpio_pull_up(PAUSE_BUTTON_PIN);
   init_button_irq();
 
+#if POWER_LATENCY_PROBE
+  gpio_init(LATENCY_MARKER_PIN);
+  gpio_set_dir(LATENCY_MARKER_PIN, GPIO_OUT);
+  gpio_put(LATENCY_MARKER_PIN, 0);
+#endif
+
   // I2C initialization at 400 kHz
   i2c_init(i2c_default, 400 * 1000);
   gpio_set_function(I2C_SDA, GPIO_FUNC_I2C);
@@ -344,6 +360,10 @@ int main(void) {
   replay_t replay;
   replay_init(&replay);
 
+#if POWER_LATENCY_PROBE
+  bool latency_marker_active = false;
+#endif
+
   // Main non-blocking superloop
   while (true) {
     absolute_time_t tick_start = get_absolute_time();
@@ -368,7 +388,14 @@ int main(void) {
     if (prev_state != POWER_ACTIVE && pm.state == POWER_ACTIVE) {
       // Woke from IDLE or SLEEP: render the restored frame once with neutral
       // inputs so the wake action is consumed cleanly.
+#if POWER_LATENCY_PROBE
+      gpio_put(LATENCY_MARKER_PIN, 1);
+#endif
       render_screen_frame(&display, &game, (Pixel){0, 0}, false);
+#if POWER_LATENCY_PROBE
+      gpio_put(LATENCY_MARKER_PIN, 0);
+      latency_marker_active = false;
+#endif
 #if POWER_DIAG_LOG
       if (pm.sleep_wake_count != prev_wake_count) {
         // Give USB CDC time to re-enumerate after dormant stdio_usb_init().
@@ -396,7 +423,19 @@ int main(void) {
     }
 
     // Advance active screen frame
+#if POWER_LATENCY_PROBE
+    if (!latency_marker_active && (joystick_active || button_pressed)) {
+      gpio_put(LATENCY_MARKER_PIN, 1);
+      latency_marker_active = true;
+    }
+#endif
     render_screen_frame(&display, &game, move, button_pressed);
+#if POWER_LATENCY_PROBE
+    if (latency_marker_active && !game.display_dirty) {
+      gpio_put(LATENCY_MARKER_PIN, 0);
+      latency_marker_active = false;
+    }
+#endif
 
     // Pace active loop at ~30 Hz; wait lightly for B2/B3 or stay awake for B0/B1
     absolute_time_t next_tick =
