@@ -59,8 +59,10 @@ CLI="/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/
 "$CLI" compile --fqbn arduino:avr:uno --warnings all arduino/wattmeter_logger
 "$CLI" compile --fqbn arduino:avr:uno --warnings all arduino/latency_probe
 
-# Upload example (replace /dev/cu.usbserial-XXXX with your Seeeduino port):
-"$CLI" upload -p /dev/cu.usbserial-XXXX --fqbn arduino:avr:uno arduino/wattmeter_logger
+# Upload example (auto-detects Seeeduino port, or set PORT=/dev/cu.usbserial-10):
+PORT=(/dev/cu.usbserial-*(N) /dev/cu.usbmodem*(N))
+PORT="${PORT[1]:?No /dev/cu.usbserial-* or /dev/cu.usbmodem* device found}"
+"$CLI" upload -p "$PORT" --fqbn arduino:avr:uno arduino/wattmeter_logger
 ```
 
 ### Capturing Serial CSV Output to `data/`
@@ -69,7 +71,8 @@ Using Arduino IDE Serial Monitor (`115200` baud) or directly from zsh (with `stt
 
 ```zsh
 mkdir -p data
-PORT=/dev/cu.usbserial-XXXX
+PORT=(/dev/cu.usbserial-*(N) /dev/cu.usbmodem*(N))
+PORT="${PORT[1]:?No /dev/cu.usbserial-* or /dev/cu.usbmodem* device found}"
 stty -f "$PORT" 115200 cs8 -cstopb -parenb raw -echo
 cat "$PORT" | tee data/run_raw.csv
 ```
