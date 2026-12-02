@@ -95,10 +95,10 @@ Complete this once before collecting formal experimental data.
    - Leave joystick centered for `15 s` and confirm `PAUSE` triggers at `10 s` (resting ADC stays inside `1500..2500`).
 2. **SEN0291 Diagnostic Output (from `ina219_diag.ino` Serial Monitor):**
    - **Detected INA219 I²C address** (`0x40`, `0x41`, `0x44`, or `0x45`) and physical `A0`/`A1` DIP switch setting.
-   - **Shunt resistor marking** between `IN+`/`IN-` (expected `R100` = `0.100 Ω`).
+   - **Shunt resistor marking** between `IN+`/`IN-` (`R010` = `0.010 Ω`).
    - **Zero-current baseline (`SPST Switch OFF`):** Confirm `bus_mV ≈ 0` and `I_shunt ≈ 0.0 mA`.
    - **Active shunt drop (`SPST Switch ON`, Active gameplay):** Record `bus_mV` and `shunt_drop_mV` (measurement-induced voltage drop).
-   - **Sleep noise floor (`B3` after `60 s`):** Check whether `I_shunt` stays steady or jitters around `0.1 mA` steps.
+   - **Sleep noise floor (`B3` after `60 s`):** Check whether `I_shunt` stays steady or jitters around `1.0 mA` steps.
    - **Optional DMM cross-check:** Measure steady `B0` Active current in series with a handheld multimeter to check if `SHUNT_SCALE` in `wattmeter_logger.ino` needs calibration.
 3. **Hardware Inventory Notes (for Report):**
    - Confirm OLED PCB marking/controller (`SSD1306` vs. `SH1106`), OLED address (`0x3C`/`0x3D`), onboard I²C pull-ups, `3V3` supply pin (Pin 36), `GP16` (`SW` unused/wired), and `3×AA` open-circuit battery voltage.
@@ -115,7 +115,14 @@ Measure stable per-state current, bus voltage, and power across every valid stat
   - `-DPOWER_BUILD=1 -DPOWER_DIAG_LOG=0 -DPOWER_REPLAY_MODE=0` (`B1`)
   - `-DPOWER_BUILD=2 -DPOWER_DIAG_LOG=0 -DPOWER_REPLAY_MODE=0` (`B2`)
   - `-DPOWER_BUILD=3 -DPOWER_DIAG_LOG=0 -DPOWER_REPLAY_MODE=0` (`B3`)
-- **Seeeduino V4.3:** Flash [`arduino/wattmeter_logger/wattmeter_logger.ino`](arduino/wattmeter_logger/wattmeter_logger.ino) (`20 Hz`, `ENABLE_WAKE_TRIGGER 0`).
+- **Seeeduino V4.3:** Close any open Serial Monitor, then flash [`arduino/wattmeter_logger/wattmeter_logger.ino`](arduino/wattmeter_logger/wattmeter_logger.ino) (`20 Hz`, `ENABLE_WAKE_TRIGGER 0`):
+  ```zsh
+  CLI="/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli"
+  PORT=(/dev/cu.usbserial-*(N) /dev/cu.usbmodem*(N))
+  PORT="${PORT[1]:?No /dev/cu.usbserial-* or /dev/cu.usbmodem* device found}"
+  "$CLI" upload -p "$PORT" --fqbn arduino:avr:uno arduino/wattmeter_logger
+  ```
+  *(Leave the Serial Monitor closed afterward so `capture_csv.py` can open the port.)*
 
 ### Connected Hardware & Wiring
 - Identical to **Section 1** (`3×AA -> SPST Switch -> SEN0291 IN+/IN- -> Pico VSYS`, Seeeduino Grove I²C to `SEN0291`, Pico USB **unplugged**, joystick centered).
@@ -132,16 +139,19 @@ Collect **3 independent `>= 30 s` CSV logs** (`>= 600` rows each at `20 Hz`) for
 | **`B3`** | `Active`, `Idle`, `Sleep` | **Active:** Same static `PLAY` scene.<br>**Idle:** `10–60 s` window (`OLED OFF`, `40 ms` light sleep).<br>**Sleep:** Wait `>= 60 s` (`OLED OFF`, RP2040 dormant). | `b3_active_run{1..3}.csv`, `b3_idle_run{1..3}.csv`, `b3_sleep_run{1..3}.csv` |
 
 **Automated Capture (Recommended — writes all `30 s` CSVs with exact filenames):**
-Run [`scripts/capture_csv.py`](scripts/capture_csv.py) from the repo root for whichever build is currently flashed on the Pico (keeps the Seeeduino serial port open between runs and prints mean/range summaries immediately):
+Run [`scripts/capture_csv.py`](scripts/capture_csv.py) from the repo root for whichever build is currently flashed on the Pico (keeps the Seeeduino serial port open between runs and prints mean/range summaries immediately; zero external Python dependencies):
 
 ```zsh
+# Capture Off and B3 first if B3 is already flashed on the Pico:
 python3 scripts/capture_csv.py steady --build off
+python3 scripts/capture_csv.py steady --build b3
+
+# Then flash B0, B1, and B2 onto the Pico sequentially (switch OFF before USB):
 python3 scripts/capture_csv.py steady --build b0
 python3 scripts/capture_csv.py steady --build b1
 python3 scripts/capture_csv.py steady --build b2
-python3 scripts/capture_csv.py steady --build b3
 ```
-*(Pass `--state sleep --run 2` to redo a single run, or `--port /dev/cu.usbserial-...` if multiple serial devices are connected.)*
+*(Pass `--state sleep --run 2` to redo a single run, `--duration 31` for a 1-second margin above `>= 600` rows, or `--port /dev/cu.usbserial-...` if multiple serial devices are connected. On `B2`/`B3` `Idle`, press Enter right after `10 s` so the `30 s` capture finishes inside the `10–60 s` window.)*
 
 **Important Fairness Rules:**
 - Keep the OLED image identical (e.g., `START` screen or static `PLAY` screen at `score = 0` with `GAME_RNG_DEFAULT_SEED`) across all display-on comparisons (`B0`–`B3` Active, `B0`/`B2` Idle, `B2` Sleep).
