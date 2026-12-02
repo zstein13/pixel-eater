@@ -17,7 +17,7 @@ Before changing behavior, note the existing wiring and code structure in [main.c
 |---|---|---|---|
 | **SSD1306 OLED (128×64)** | `GP4` (SDA), `GP5` (SCL) on `i2c0` (400 kHz) | [ssd1306.c](file:///Users/zsteinberg/UMD/ENPM818L/pixel-eater/low-power/src/ssd1306-lib/ssd1306.c) (`ssd1306_poweroff` / `ssd1306_poweron` already exist) | `ssd1306_show()` transmits the full 1024-byte buffer every loop; `drawAvatar()` calls `sleep_ms(25)`. |
 | **Push Button** | `GP15` (`PAUSE_BUTTON_PIN`) | Polled via `gpio_get(15)` with `gpio_pull_up` + `sleep_ms(250)` | Active-low; needs ~20 ms debounce and GPIO IRQ + dormant wake support. |
-| **Analog Joystick** | `GP26` (ADC0), `GP27` (ADC1) | `adc_select_input(0)` / `(1)` in `readJoyStick()`, thresholds `< 1500` / `> 2500` | Note: [game.h](file:///Users/zsteinberg/UMD/ENPM818L/pixel-eater/low-power/src/game-lib/game.h) defines `JOYSTICK_X_PIN 27` (`ADC1`) and `JOYSTICK_Y_PIN 26` (`ADC0`), while `readJoyStick()` reads channel `0` for `x` and `1` for `y`—verify wiring vs. ADC channel mapping. |
+| **Analog Joystick** | `GP26` (ADC0), `GP27` (ADC1) | `adc_select_input(0)` / `(1)` in `readJoyStick()`, thresholds `< 1500` / `> 2500` | Verified on hardware: `readJoyStick()` (`ADC0`→X, `ADC1`→Y) and `1500..2500` resting deadband work properly (`game.h` macros left as-is). |
 | **Onboard LED** | `GP25` (`PICO_DEFAULT_LED_PIN`) | Turned solid ON at boot | Must be turned off (or controlled consistently across `B0`–`B3`) so it does not skew sleep current. |
 
 ---
@@ -72,7 +72,7 @@ Replace blocking `sleep_ms(250)` delays and raw ADC thresholds with interrupt-dr
 - [ ] **Task 3.2 — Implement joystick center calibration and noise deadband**
   - [ ] *(Optional/deferred)* Sample joystick X/Y at startup to calibrate center offsets (currently using the original fixed `1500`..`2500` resting deadband in `readJoyStick()`).
   - [x] Require movement outside the deadband (`< 1500` or `> 2500`) to count as valid input that resets `last_input_time`.
-  - [ ] Hardware-verify `JOYSTICK_X_PIN` (`27`) / `JOYSTICK_Y_PIN` (`26`) vs. `adc_select_input(0/1)` polarity and resting noise immunity on the physical breadboard (`readJoyStick()` preserves original `0`→X, `1`→Y mapping).
+  - [x] Hardware-verify `JOYSTICK_X_PIN` (`27`) / `JOYSTICK_Y_PIN` (`26`) vs. `adc_select_input(0/1)` polarity and resting noise immunity on the physical breadboard (`readJoyStick()` `0`→X, `1`→Y mapping and `10 s` `Idle` verified working as-is).
 
 ---
 
@@ -107,7 +107,7 @@ Replace blocking `sleep_ms(250)` delays and raw ADC thresholds with interrupt-dr
 
 - [ ] **Task 5.3 — Implement `IDLE` → `ACTIVE` exit & `IDLE` → `SLEEP` threshold**
   - [x] Restore OLED (`ssd1306_poweron` + `ssd1306_show` for `B1`/`B3`), reset `last_input_time`, and return to `ACTIVE` on input; transition to `SLEEP` at `60 s` for `B2`/`B3` only.
-  - [ ] Hardware-verify wake-from-Idle consistency across `B0`–`B3`.
+  - [ ] Hardware-verify wake-from-Idle consistency across `B0`–`B3` (`IDLE` entry at `10 s` and joystick wake verified on `B3`).
 
 ---
 
@@ -122,7 +122,7 @@ Replace blocking `sleep_ms(250)` delays and raw ADC thresholds with interrupt-dr
 
 - [ ] **Task 6.2 — Enter RP2040 Dormant Mode**
   - [x] Enter Dormant mode via `low_power_dormant_until_gpio_pin_state(GP15, false, false, DORMANT_CLOCK_SOURCE_ROSC, NULL)` in [power_mgr.c](file:///Users/zsteinberg/UMD/ENPM818L/pixel-eater/low-power/src/power_mgr/power_mgr.c).
-  - [ ] Hardware-verify `edge = false` (low level) vs. `edge = true` (falling edge) on battery power and confirm SRAM session state survives Dormant mode cleanly.
+  - [ ] Hardware-verify `edge = false` (low level) vs. `edge = true` (falling edge) on battery power and confirm SRAM session state survives Dormant mode cleanly (`GP15` wakeup from `SLEEP` verified; confirm battery-only without USB).
 
 - [ ] **Task 6.3 — Implement post-wake clock, driver, and display restoration**
   - [x] Let `pico_low_power` run `runtime_init_clocks()`, run `wake_restore_peripherals()` (re-init ADC, 400 kHz I²C + pins, LED OFF, and `GP15` GPIO IRQ), debounce `20 ms` + consume wake press, restore OLED (`ssd1306_poweron` + single clean `render_screen_frame()` redraw in `main.c`), reset `last_input_time`, and log wake transition (plus optional `-DPOWER_DIAG_LOG=1` RAM telemetry dump).
