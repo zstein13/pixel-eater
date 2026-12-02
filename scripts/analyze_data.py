@@ -24,6 +24,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
 import numpy as np
 
 
@@ -523,27 +524,28 @@ def detect_exp_b_dwell_times(
     samples: Sequence[PowerSample],
     t0_ms: float,
     observed_dur_s: float,
-    event_wake_s: Optional[float],
 ) -> Tuple[Optional[float], Optional[float], Optional[float], float, float, float, str]:
     """Extract observed transition timestamps and dwell times for an Exp B trace."""
+    t_sleep: Optional[float] = None
+    t_wake: Optional[float] = None
+
     if build == "b3":
         t_idle = _first_sustained(samples, t0_ms, 115.0, 150.0, lambda s: s.i_ma <= 8.0, 10)
         t_sleep = _first_sustained(samples, t0_ms, 165.0, 210.0, lambda s: s.i_ma <= 2.0, 10)
-        t_wake = _first_sustained(samples, t0_ms, 470.0, 500.0, lambda s: s.i_ma >= 15.0, 5)
+        t_wake = _first_sustained(samples, t0_ms, 470.0, observed_dur_s, lambda s: s.i_ma >= 15.0, 5)
         method = "Current step detection (I <= 8 mA Idle, I <= 2 mA Sleep, I >= 15 mA Wake)"
     elif build == "b2":
         t_idle = _first_sustained(samples, t0_ms, 115.0, 150.0, lambda s: s.i_ma <= 13.0, 10)
         t_sleep = _first_sustained(samples, t0_ms, 165.0, 210.0, lambda s: s.i_ma <= 6.5, 10)
-        t_wake = _first_sustained(samples, t0_ms, 470.0, 500.0, lambda s: s.i_ma >= 15.0, 5)
+        t_wake = _first_sustained(samples, t0_ms, 470.0, observed_dur_s, lambda s: s.i_ma >= 15.0, 5)
         method = "Current step detection (I <= 13 mA Idle, I <= 6.5 mA Sleep, I >= 15 mA Wake)"
     elif build == "b1":
         t_idle = _first_sustained(samples, t0_ms, 115.0, 150.0, lambda s: s.i_ma <= 24.0, 10)
-        t_sleep = None
-        t_wake = _first_sustained(samples, t0_ms, 470.0, 500.0, lambda s: s.i_ma >= 25.0, 3)
+        t_wake = _first_sustained(samples, t0_ms, 470.0, observed_dur_s, lambda s: s.i_ma >= 25.0, 5)
         method = "OLED-off step detection (I <= 24 mA Idle, I >= 25 mA Wake)"
     else:  # b0
-        # B0 leaves CPU awake and OLED on during PAUSE; detect 1 s window drop or fall back
-        # to the deterministic 120 s replay end + 10 s power_mgr timeout (130 s) and wake marker.
+        # B0 leaves CPU awake and OLED on during PAUSE; detect the subtle 1 s window drop
+        # when PLAY->PAUSE stops OLED redraws (~130 s) and check for late Active resumption.
         t_idle = None
         for sec in range(125, 140):
             win = [
@@ -554,23 +556,33 @@ def detect_exp_b_dwell_times(
                 break
         if t_idle is None:
             t_idle = 130.0
-        t_sleep = None
-        t_wake = event_wake_s if event_wake_s is not None else 480.0
-        method = "1 s rolling step + replay/wake marker (CPU & OLED remain ON in B0 Idle)"
+        for sec in range(475, int(observed_dur_s)):
+            win = [
+                s.i_ma for s in samples if sec <= (s.t_ms - t0_ms) / 1000.0 < sec + 2
+            ]
+            if len(win) >= 20 and statistics.mean(win) > 26.05 and max(win) >= 29.0:
+                t_wake = float(sec)
+                break
+        method = "1 s rolling step detection (CPU & OLED remain ON in B0 Idle)"
 
-    if t_idle is None or t_wake is None:
-        raise RuntimeError(f"Failed to detect Idle/Wake transition for {build}")
+    if t_idle is None:
+        raise RuntimeError(f"Failed to detect Idle transition for {build}")
 
     if build in ("b2", "b3"):
-        if t_sleep is None:
-            raise RuntimeError(f"Failed to detect Sleep transition for {build}")
+        if t_sleep is None or t_wake is None:
+            raise RuntimeError(f"Failed to detect Sleep/Wake transition for {build}")
         dwell_idle = t_sleep - t_idle
         dwell_sleep = t_wake - t_sleep
+        dwell_active = t_idle + max(0.0, observed_dur_s - t_wake)
     else:
-        dwell_idle = t_wake - t_idle
         dwell_sleep = 0.0
+        if t_wake is not None:
+            dwell_idle = t_wake - t_idle
+            dwell_active = t_idle + max(0.0, observed_dur_s - t_wake)
+        else:
+            dwell_idle = observed_dur_s - t_idle
+            dwell_active = t_idle
 
-    dwell_active = t_idle + max(0.0, observed_dur_s - t_wake)
     return t_idle, t_sleep, t_wake, dwell_active, dwell_idle, dwell_sleep, method
 
 
@@ -609,7 +621,7 @@ def analyze_exp_b(data_dir: Path) -> Dict[str, List[ExpBRunStats]]:
             )
 
             t_idle, t_sleep, t_wake, d_act, d_idl, d_slp, method = detect_exp_b_dwell_times(
-                build, cycle_samples, t0_ms, dur_s, event_wake_s
+                build, cycle_samples, t0_ms, dur_s
             )
 
             vs = [s.v_mv for s in cycle_samples]
@@ -923,9 +935,9 @@ def plot_steady_state(
     steady_agg: Dict[Tuple[str, str], SteadyAggregate], out_path: Path
 ) -> None:
     """Figure 1: Steady-state Power (mW) and Current (mA) comparison across B0-B3."""
-    fig, axes = plt.subplots(1, 2, figsize=(12.0, 4.8))
-    x = np.arange(len(BUILD_ORDER))
-    width = 0.25
+    fig, axes = plt.subplots(1, 2, figsize=(13.2, 5.2))
+    x = np.arange(len(BUILD_ORDER)) * 1.15
+    width = 0.29
 
     state_colors = {
         "active": "#5E81AC",
@@ -946,6 +958,7 @@ def plot_steady_state(
             means = []
             err_low = []
             err_high = []
+            max_tops = []
             positions = []
             for b_idx, build in enumerate(BUILD_ORDER):
                 agg = steady_agg.get((build, state))
@@ -957,10 +970,12 @@ def plot_steady_state(
                     m = agg.p_mean_mw
                     lo = max(0.0, m - agg.p_min_mw)
                     hi = max(0.0, agg.p_max_mw - m)
+                    max_tops.append(agg.p_max_mw)
                 else:
                     m = agg.i_mean_ma
                     lo = max(0.0, m - agg.i_min_ma)
                     hi = max(0.0, agg.i_max_ma - m)
+                    max_tops.append(agg.i_max_ma)
                 means.append(m)
                 err_low.append(lo)
                 err_high.append(hi)
@@ -985,14 +1000,14 @@ def plot_steady_state(
                 capsize=3,
                 zorder=4,
             )
-            for bar, m in zip(bars, means):
+            for bar, m, top in zip(bars, means, max_tops):
                 ax.text(
                     bar.get_x() + bar.get_width() / 2.0,
-                    bar.get_height() + (3.8 if metric == "power" else 0.85),
+                    top + (2.4 if metric == "power" else 0.55),
                     f"{m:.1f}" if metric == "power" else f"{m:.2f}",
                     ha="center",
                     va="bottom",
-                    fontsize=8,
+                    fontsize=7.8,
                     fontweight="bold",
                     color="#2E3440",
                 )
@@ -1014,7 +1029,7 @@ def plot_steady_state(
         ax.set_xticklabels([BUILD_LABELS[b] for b in BUILD_ORDER], rotation=12, ha="right")
         ax.set_ylabel(ylabel)
         ax.set_title(title)
-        ax.set_ylim(0, 148 if metric == "power" else 34)
+        ax.set_ylim(0, 162 if metric == "power" else 36)
 
     # Annotate Off limit & 50% sleep target on power subplot
     b0_idle_p = steady_agg[("b0", "idle")].p_mean_mw
@@ -1026,10 +1041,10 @@ def plot_steady_state(
         label=f"50% of B0 Idle ({0.5 * b0_idle_p:.1f} mW target)",
         zorder=2,
     )
-    axes[0].legend(loc="upper right", fontsize=8, framealpha=0.92)
+    axes[0].legend(loc="upper right", fontsize=8, framealpha=0.94)
     axes[1].text(
         0.02,
-        0.95,
+        0.96,
         "Physical Off: < 1.0 mA (below INA219 10 uV/LSB resolution; raw -1.00 mA)",
         transform=axes[1].transAxes,
         va="top",
@@ -1144,27 +1159,31 @@ def plot_exp_b_energy_and_savings(
 def plot_exp_b_timeline_overlay(
     exp_b: Dict[str, List[ExpBRunStats]], out_path: Path
 ) -> None:
-    """Figure 3: Representative 600 s power & current timeline overlay (run1)."""
-    fig, axes = plt.subplots(2, 1, figsize=(12.0, 6.8), sharex=True)
+    """Figure 3: Representative 600 s power & current timeline overlay."""
+    fig, axes = plt.subplots(2, 1, figsize=(12.2, 7.2), sharex=True)
+
+    # Use run1 for B0/B2/B3 and run2 for B1 (since B1 run2 woke at 484.5 s to execute
+    # Active Phase 2, whereas B1 run1/run3 remained in Idle past 480 s).
+    rep_run_idx = {"b0": 0, "b1": 1, "b2": 0, "b3": 0}
+    kernel = np.ones(10) / 10.0  # 0.5 s moving average
 
     for build in BUILD_ORDER:
-        run1 = exp_b[build][0]
-        t_s = np.array([(s.t_ms - run1.t0_ms) / 1000.0 for s in run1.samples])
-        p_mw = np.array([s.p_mw for s in run1.samples])
-        i_ma = np.array([s.i_ma for s in run1.samples])
+        rep = exp_b[build][rep_run_idx[build]]
+        t_s = np.array([(s.t_ms - rep.t0_ms) / 1000.0 for s in rep.samples])
+        p_mw = np.array([s.p_mw for s in rep.samples])
+        i_ma = np.array([s.i_ma for s in rep.samples])
 
-        # Light 1 s (20-sample) boxcar smoothing for clean visual readability,
-        # while preserving sharp step transitions reasonably well
-        kernel = np.ones(10) / 10.0  # 0.5 s window keeps transitions crisp
-        p_smooth = np.convolve(p_mw, kernel, mode="same")
-        i_smooth = np.convolve(i_ma, kernel, mode="same")
+        # Edge-replicate padding avoids artificial zero-tapering at t=0 and t=600 s
+        p_smooth = np.convolve(np.pad(p_mw, (4, 5), mode="edge"), kernel, mode="valid")
+        i_smooth = np.convolve(np.pad(i_ma, (4, 5), mode="edge"), kernel, mode="valid")
 
+        run_tag = f"run{rep.run_idx}" + (" - woke 484.5 s" if build == "b1" else "")
         axes[0].plot(
             t_s,
             p_smooth,
             color=BUILD_COLORS[build],
             linewidth=1.5,
-            label=f"{BUILD_LABELS[build]} (avg {run1.p_avg_mw:.1f} mW)",
+            label=f"{BUILD_LABELS[build]} ({run_tag}, avg {rep.p_avg_mw:.1f} mW)",
             alpha=0.92,
         )
         axes[1].plot(
@@ -1172,40 +1191,50 @@ def plot_exp_b_timeline_overlay(
             i_smooth,
             color=BUILD_COLORS[build],
             linewidth=1.5,
-            label=f"{BUILD_LABELS[build]} (avg {run1.i_avg_ma:.2f} mA)",
+            label=f"{BUILD_LABELS[build]} ({run_tag}, avg {rep.i_avg_ma:.2f} mA)",
             alpha=0.92,
         )
 
-    # Phase shading & boundary markers
+    # Phase shading & non-overlapping boundary markers
     phase_markers = [
-        (120.0, "120 s\nReplay Stops"),
-        (130.0, "130 s\nIdle Entry"),
-        (180.0, "180 s\nSleep Entry\n(B2/B3)"),
-        (480.0, "480 s\nGP15 Wake"),
+        (120.0, -3.0, "right", "120 s\nReplay Stops"),
+        (130.0, 3.0, "left", "130 s\nIdle Entry"),
+        (180.0, 3.0, "left", "180 s\nSleep Entry (B2/B3)"),
+        (480.0, 3.0, "left", "480 s\nGP15 Wake"),
     ]
     for ax in axes:
         ax.axvspan(0, 130, color="#ECEFF4", alpha=0.45, zorder=0)
         ax.axvspan(130, 180, color="#FFF8E1", alpha=0.45, zorder=0)
         ax.axvspan(180, 480, color="#E8F5E9", alpha=0.35, zorder=0)
         ax.axvspan(480, 600, color="#ECEFF4", alpha=0.45, zorder=0)
-        for t_mark, _ in phase_markers:
+        for t_mark, _, _, _ in phase_markers:
             ax.axvline(t_mark, color="#4C566A", linestyle=":", linewidth=1.0, alpha=0.8)
 
-    for t_mark, lbl in phase_markers:
+    for t_mark, dx, align, lbl in phase_markers:
         axes[0].text(
-            t_mark + 3.0,
-            131,
+            t_mark + dx,
+            136,
             lbl,
             fontsize=8,
+            ha=align,
             va="top",
             color="#2E3440",
-            bbox=dict(boxstyle="round,pad=0.2", facecolor="white", edgecolor="none", alpha=0.75),
+            bbox=dict(boxstyle="round,pad=0.2", facecolor="white", edgecolor="#D8DEE9", alpha=0.85),
         )
 
     axes[0].set_ylabel("Power (mW, 0.5 s avg)")
-    axes[0].set_ylim(0, 138)
-    axes[0].set_title("Experiment B: Representative 10-Minute Cycle Power & Current Profiles (Run 1)")
-    axes[0].legend(loc="lower left", ncol=2, fontsize=8.5, framealpha=0.93)
+    axes[0].set_ylim(0, 142)
+    axes[0].set_title("Experiment B: Representative 10-Minute Cycle Power & Current Profiles", pad=36)
+    handles, labels = axes[0].get_legend_handles_labels()
+    axes[0].legend(
+        handles,
+        labels,
+        loc="lower center",
+        bbox_to_anchor=(0.5, 1.01),
+        ncol=2,
+        fontsize=8.5,
+        framealpha=0.95,
+    )
 
     axes[1].set_ylabel("Current (mA, 0.5 s avg)")
     axes[1].set_xlabel("Elapsed Time Since Switch ON, t - t0 (s)")
@@ -1276,13 +1305,16 @@ def plot_exp_c_latency_and_droop(exp_c: Dict[str, object], out_path: Path) -> No
     )
     axes[0].set_ylabel("Measured Latency (ms, log scale)")
     axes[0].set_yscale("log")
-    axes[0].set_ylim(15, 750)
+    axes[0].set_ylim(18, 720)
+    axes[0].set_yticks([20, 30, 50, 100, 200, 500])
+    axes[0].yaxis.set_major_formatter(mticker.ScalarFormatter())
+    axes[0].yaxis.set_minor_formatter(mticker.NullFormatter())
     axes[0].set_title("Experiment C: B3 Wake & Input-Response Latencies (4 us Res.)")
     axes[0].legend(loc="upper right", fontsize=8.5)
     axes[0].annotate(
         f"Max wake: {max(wake_total):.2f} ms\nMax input: {max(input_vals):.2f} ms",
         xy=(1.0, max(wake_total)),
-        xytext=(1.45, 195),
+        xytext=(1.45, 200),
         fontsize=8.5,
         bbox=dict(boxstyle="round,pad=0.3", facecolor="#ECEFF4", edgecolor="#D8DEE9"),
     )
@@ -1316,7 +1348,7 @@ def plot_exp_c_latency_and_droop(exp_c: Dict[str, object], out_path: Path) -> No
     ax_v.set_xlabel("Elapsed Time (s)")
     ax_v.set_ylabel("Bus Voltage VSYS (V)", color="#5E81AC")
     ax_i.set_ylabel("Supply Current (mA)", color="#D08770")
-    ax_v.set_ylim(4.42, 4.74)
+    ax_v.set_ylim(4.42, 4.76)
     ax_i.set_ylim(0, 32)
     ax_v.set_title("Experiment C: B3 Supply Voltage & Load Transitions (20 Hz)")
 
@@ -1542,7 +1574,7 @@ def build_markdown_report(
     add("### Component-Level Savings Attribution (Steady-State)")
     add(
         f"- **OLED Display-Off (`0xAE`) Savings:**\n"
-        f"  - In CPU-awake `Idle` (`B0` -> `B1`): **{b0_idle_p - b1_idle_p:.2f} mW** (`{steady_agg[('b0','idle')].i_mean_ma - steady_agg[('b1','idle')].i_mean_ma:.2f} mA`, `-{100*(b0_idle_p-b1_idle_p)/b0_idle_p:.1f}%`).\n"
+        f"  - In CPU-awake `Idle` (`B0` -> `B1`): **{b0_idle_p - b1_idle_p:.2f} mW** (`-{100*(b0_idle_p-b1_idle_p)/b0_idle_p:.1f}%` power; `{steady_agg[('b0','idle')].i_mean_ma - steady_agg[('b1','idle')].i_mean_ma:.2f} mA` / `-{100*(steady_agg[('b0','idle')].i_mean_ma - steady_agg[('b1','idle')].i_mean_ma)/steady_agg[('b0','idle')].i_mean_ma:.1f}%` current).\n"
         f"  - In light-sleep `Idle` (`B2` -> `B3`): **{b2_idle_p - b3_idle_p:.2f} mW** (`{steady_agg[('b2','idle')].i_mean_ma - steady_agg[('b3','idle')].i_mean_ma:.2f} mA`).\n"
         f"  - In dormant `Sleep` (`B2` -> `B3`): **{b2_sleep_p - b3_sleep_p:.2f} mW** (`{steady_agg[('b2','sleep')].i_mean_ma - steady_agg[('b3','sleep')].i_mean_ma:.2f} mA`).\n"
         f"  - Across all three baselines, disabling the SSD1306 panel via `0xAE` consistently saves **~2.3–2.5 mA (~10–12 mW)**.\n"
@@ -1629,7 +1661,16 @@ def build_markdown_report(
         f"(`{exp_b_means['b3']['e_600_mean']:.2f} J` vs. `{b0_cyc_e:.2f} J`), exceeding the `>= 30%` target by **`{exp_b_means['b3']['savings_pct'] - 30.0:.1f}` percentage points**."
     )
     add(
-        "- **Observed vs. Nominal Dwell Times:** Across `B1`–`B3`, step detection confirms `Idle` entry at `~130.0–130.1 s`, `Sleep` entry at `~180.0–180.1 s` (`B2`/`B3`), and `GP15` wake at `480.05 s`, yielding **`~250.0 s` Active / `~50.0 s` Idle / `~300.0 s` Sleep** (`B2`/`B3`) — matching the prescribed `120 s + 10 s + 50 s + 300 s + 120 s` protocol to within `±0.2 s`."
+        "- **Observed Dwell Times & Post-480 s Wake Anomaly (`B0` & `B1`):**\n"
+        "  - **`B2` & `B3` (6/6 runs):** Every run transitioned `Active -> Idle` at `~130.0–130.1 s`, `Idle -> Sleep` at `~180.0–180.1 s`, and woke immediately at `480.05 s` to execute `Active Phase 2` through `600.0 s` (observed dwell **`~250.0 s` Active / `~50.0 s` Idle / `~300.0 s` Sleep**).\n"
+        "  - **`B1` (Display Gating):** All 3 runs entered `Idle` (`OLED OFF`, `~23.1 mA`) cleanly at `130.05 s`. However, only `b1_cycle_run2.csv` resumed `Active Phase 2` near `480 s` (waking at **`484.50 s`**, yielding `245.55 s` Active / `354.45 s` Idle); `b1_cycle_run1.csv` remained in `Idle` until **`598.45 s`** and `b1_cycle_run3.csv` remained in `Idle` through `600.0 s`.\n"
+        "  - **`B0` (Reference):** All 3 runs entered `PAUSE` (`~25.7 mA`) near `130 s`, with `b0_cycle_run2.csv` resuming `Active` gameplay (`> 26.0 mA`) at `~593 s` while `run1` and `run3` stayed in `PAUSE` through `600 s`.\n"
+        "  - **Sensitivity Impact:** Because `B1` `run1`/`run3` remained in `OLED OFF` `Idle` during `480–600 s` (`~13.7 mW` below `Active`), the 3-run `B1` raw average slightly overstates `B1` savings (`{:.1f}%`) compared to `b1_cycle_run2` alone (`{:.2f} J`, or `{:.1f}%` savings vs. `B0`). On `B0`, `Active` vs. `PAUSE` differs by only `~2–3 mW` (`< 0.5%` over `120 s`), so `B3`'s **`{:.1f}%`** savings hold conservatively even under full `480–600 s` protocol normalization.".format(
+            exp_b_means["b1"]["savings_pct"],
+            exp_b["b1"][1].energy_600s_j,
+            100.0 * (b0_cyc_e - exp_b["b1"][1].energy_600s_j) / b0_cyc_e,
+            exp_b_means["b3"]["savings_pct"],
+        )
     )
     add("")
     add("### Sanity Cross-Check: Direct Waveform Integration vs. Steady-State Reconstruction")
@@ -1647,9 +1688,9 @@ def build_markdown_report(
         e_state = p_a * m["act_s"] + p_i * m["idl_s"] + p_s * m["slp_s"]
         diff_pct = 100.0 * (m["e_600_mean"] - e_state) / m["e_600_mean"]
         note = (
-            "Active replay moves & screen updates slightly higher than static-scene steady-state"
-            if diff_pct > 0
-            else "Closely matches steady-state baseline"
+            "Static-scene steady-state vs. continuous 30 Hz replay (`tight_loop_contents` keeps CPU busy in both)"
+            if b in ("b0", "b1")
+            else "Steady-state Active stayed mostly static/WFE (~102.5 mW), while Exp B 30 Hz animation drives 400 kHz I2C OLED updates (~26.2 ms/frame, ~114 mW)"
         )
         add(f"| `{b.upper()}` | {m['e_600_mean']:.2f} | {e_state:.2f} | {diff_pct:+.1f}% | {note} |")
     add("")
@@ -1661,10 +1702,11 @@ def build_markdown_report(
     for b in BUILD_ORDER:
         for r in exp_b[b]:
             slp_str = f"{r.t_sleep_enter_s:.2f}" if r.t_sleep_enter_s is not None else "N/A"
+            wake_str = f"{r.t_wake_s:.2f}" if r.t_wake_s is not None else "None (remained Idle)"
             add(
                 f"| `{r.filename}` | {r.pre_rows_trimmed} | {r.observed_dur_s:.2f} | "
                 f"{r.energy_obs_j:.2f} | {r.energy_600s_j:.2f} | {r.p_avg_mw:.2f} | {r.i_avg_ma:.2f} | "
-                f"{r.t_idle_enter_s:.2f} / {slp_str} / {r.t_wake_s:.2f} |"
+                f"{r.t_idle_enter_s:.2f} / {slp_str} / {wake_str} |"
             )
     add("")
     add("</details>")
@@ -1703,9 +1745,7 @@ def build_markdown_report(
     add("")
     add("### Break-Even Sleep Duration ($T_{\\text{BE}}$)")
     add(
-        "- **Transition Overhead Resolution:** At `20 Hz` (`50 ms` sample interval, `8-sample` INA219 averaging), `IDLE -> SLEEP` entry (`180.00 -> 180.05 s`) shows zero positive power spike, and the single `50 ms` wake bin (`480.05 s` in `B3`, mean `{:.2f} mW`, max `{:.2f} mW`) falls inside normal active I²C-redraw variance (`21–30 mA`). Thus, sub-millijoule wake transition energy $E_{\\text{overhead}}$ cannot be cleanly separated from steady-state frame rendering using `20 Hz` wattmeter data alone.".format(
-            derived["b3_wake_sample_mean_mw"], derived["b3_wake_sample_max_mw"]
-        )
+        f"- **Transition Overhead Resolution:** At `20 Hz` (`50 ms` sample interval, `8-sample` INA219 averaging), `IDLE -> SLEEP` entry (`180.00 -> 180.05 s`) shows zero positive power spike, and the single `50 ms` wake bin (`480.05 s` in `B3`, mean `{derived['b3_wake_sample_mean_mw']:.2f} mW`, max `{derived['b3_wake_sample_max_mw']:.2f} mW`) falls inside normal active I²C-redraw variance (`21–30 mA`). Thus, sub-millijoule wake transition energy $E_{{\\text{{overhead}}}}$ cannot be cleanly separated from steady-state frame rendering using `20 Hz` wattmeter data alone."
     )
     add(
         f"- **Uncertainty-Based Upper Bound:** Combining Experiment C's `4 µs`-resolved max wake latency ($t_{{\\text{{wake,max}}}} = {derived['t_wake_max_ms']:.3f}\\text{{ ms}}$) with the highest instantaneous power observed across `B3` traces ($P_{{\\text{{peak}}}} = {derived['p_peak_observed_mw']:.2f}\\text{{ mW}}$) yields a conservative upper bound relative to remaining in `B3 Idle` ($P_{{\\text{{idle}}}} = {derived['p_b3_idle_mw']:.2f}\\text{{ mW}}$, $P_{{\\text{{sleep}}}} = {derived['p_b3_sleep_mw']:.2f}\\text{{ mW}}$, $\\Delta P = {derived['delta_p_b3_idle_sleep']:.2f}\\text{{ mW}}$):\n"
