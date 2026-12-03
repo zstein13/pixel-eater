@@ -1,6 +1,6 @@
 # Pixel Eater — Low-Power Raspberry Pi Pico Handheld Console
 
-**ENPM 818L Final Project (Low Power Design)** • **Author:** Zachary Steinberg • **Instructor:** Dr. Hassan Salmani
+**ENPM 818L Final Project (Low Power Design)** • **Author:** Zachary Steinberg
 
 *Pixel Eater* extends an existing USB-powered Raspberry Pi Pico arcade game (`original/code/`) into a standalone `3×AA` battery-powered handheld console with explicit power-state management (`POWER_ACTIVE`, `POWER_IDLE`, `POWER_SLEEP`, and physical `SPST` `OFF`). Using a centralized power-management FSM (`power_mgr`), dirty-flag 30 Hz OLED updates, interrupt-driven 20 ms button debouncing, `SSD1306` display gating (`0xAE`/`0xAF`), 40 ms light sleep, and `RP2040` `ROSC` dormant mode with `GP15` wake, the combined `B3` build cuts inactive power by **95.9%** (`4.66 mW` vs. `114.49 mW`) and 10-minute usage-cycle energy by **53.9%** (`31.80 J` vs. `68.99 J`) while preserving full game state in RAM and waking in `<= 57.71 ms`.
 
