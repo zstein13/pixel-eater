@@ -26,9 +26,9 @@ This repository maps directly to every item in the **Required submission package
 |---|---|---|
 | **Source and build files (Original archive)** | [`original/code/`](original/code/) & [`original/ENPM615 Final Project Report.pdf`](original/ENPM615%20Final%20Project%20Report.pdf) | Untouched ENPM 615 baseline firmware (`final_project.c`, `CMakeLists.txt`, `game-lib/`, `ssd1306-lib/`) matching git branch `main` (`f06f3b9`). |
 | **Source and build files (`B0`–`B3` & rig)** | [`low-power/`](low-power/) (branch `low-power`) & [`arduino/`](arduino/README.md) | Modular C11/CMake firmware (`-DPOWER_BUILD=0\|1\|2\|3`, `-DPOWER_DIAG_LOG`, `-DPOWER_REPLAY_MODE`, `-DPOWER_LATENCY_PROBE`, plus instructions for separate `build-b0/`–`build-b3/` builds) and Seeeduino sketches (`ina219_diag.ino`, `wattmeter_logger.ino`, `latency_probe.ino`). |
-| **Hardware documentation** | [Hardware Documentation](#hardware-documentation) & [`figures/pixel_eater_pinout_diagram.png`](figures/pixel_eater_pinout_diagram.png) | Component list, board/display IDs, supply ratings, `SPST` off-switch placement, 40-pin Pico GPIO map, and wiring/measurement boundary diagrams ([`.svg`](figures/pixel_eater_pinout_diagram.svg)). |
-| **Raw evidence & scripts** | [`data/`](data/), [`scripts/`](scripts/), & [`analysis_report.md`](analysis_report.md) | Calibration notes (`data/rig_calibration/`), `33` steady-state CSVs (`data/steady_state/`), Experiment A RAM state-duration & recovery logs (`data/exp_a/`), `12` Experiment B 600 s CSVs with `timestamp_ms,bus_voltage_mV,current_mA,power_mW` (`data/exp_b/`), Experiment C `4 us` latency & droop CSVs (`data/exp_c/`), failure/anomaly records (`B0`/`B1` missed 480 s wakes & steady-state trimming audit in [`analysis_report.md`](analysis_report.md)), capture script [`scripts/capture_csv.py`](scripts/capture_csv.py), and processing script [`scripts/analyze_data.py`](scripts/analyze_data.py). |
-| **Results figures** | [`figures/`](figures/) | State power comparison (`steady_state_power_comparison.png`), `B0`–`B3` cycle energy & savings (`exp_b_cycle_energy_and_savings.png`), representative 600 s timeline (`exp_b_power_timeline_overlay.png`), wake/input latency & droop (`exp_c_latency_and_droop.png`), and FSM diagram (`pixel_eater_state_machine_diagram.png`). |
+| **Hardware documentation** | [Hardware Documentation](#hardware-documentation) & [`figures/pixel_eater_pinout_diagram.png`](figures/pixel_eater_pinout_diagram.png) | Component list, board/display IDs, supply ratings, `SPST` off-switch placement, 40-pin Pico GPIO map, and wiring/measurement boundary diagrams. |
+| **Raw evidence & scripts** | [`data/`](data/) & [`scripts/`](scripts/) | Calibration notes (`data/rig_calibration/`), `33` steady-state CSVs (`data/steady_state/`), Experiment A RAM state-duration & recovery logs (`data/exp_a/`), `12` Experiment B 600 s CSVs with `timestamp_ms,bus_voltage_mV,current_mA,power_mW` (`data/exp_b/`), Experiment C `4 us` latency & droop CSVs (`data/exp_c/`), failure/anomaly records (`B0`/`B1` missed 480 s wakes), capture script [`scripts/capture_csv.py`](scripts/capture_csv.py), and processing script [`scripts/analyze_data.py`](scripts/analyze_data.py). |
+| **Results figures** | [`figures/`](figures/) | State power comparison (`steady_state_power_comparison.png`), `B0`–`B3` cycle energy & savings (`exp_b_cycle_energy_and_savings.png`), representative 600 s timeline (`exp_b_power_timeline_overlay.png`), and wake/input latency & droop (`exp_c_latency_and_droop.png`). |
 | **Demonstration** | [Demonstration Checklist](#verified-results-and-demonstration-checklist) | Standalone battery-only `B3` firmware (`-DPOWER_BUILD=3 -DPOWER_DIAG_LOG=0 -DPOWER_REPLAY_MODE=0 -DPOWER_LATENCY_PROBE=0`) demonstrating gameplay, 10 s `Idle`, 60 s `Sleep`, `GP15` wake with preserved RAM state, `SPST` physical `Off`, and USB-free battery operation. |
 
 ---
@@ -57,7 +57,6 @@ This repository maps directly to every item in the **Required submission package
     ```zsh
     python3 -m pip install numpy matplotlib
     ```
-  - [`scripts/generate_pinout_diagram.py`](scripts/generate_pinout_diagram.py) & [`scripts/generate_state_machine_diagram.py`](scripts/generate_state_machine_diagram.py): Python standard library + **`rsvg-convert`** (`librsvg`) for PNG rasterization (`brew install librsvg` on macOS)
 
 ---
 
@@ -118,7 +117,6 @@ This repository maps directly to every item in the **Required submission package
 > 2. **Set the Seeeduino V4.3 `5V / 3V3` slide switch to `3V3`** before connecting any Seeeduino digital pin (`D2`, `D3`, or direct `D4`) to Pico `3.3 V` GPIOs (`GP14`/`GP15`).
 
 ![Pixel Eater System Wiring & Pinout Diagram](figures/pixel_eater_pinout_diagram.png)
-*(Vector source: [`figures/pixel_eater_pinout_diagram.svg`](figures/pixel_eater_pinout_diagram.svg))*
 
 ---
 
@@ -138,9 +136,6 @@ This repository maps directly to every item in the **Required submission package
 - **`POWER_IDLE`**: Pauses `PLAY` → `PAUSE` in RAM, stops animation, turns OLED off via `0xAE` (`B1`/`B3`), and sleeps CPU in `40 ms` slices via `low_power_sleep_for_ms(40)` (`B2`/`B3`; `tight_loop_contents` in `B0`/`B1`). Valid joystick movement outside `1500..2500` or debounced `GP15` press returns to `POWER_ACTIVE`; **`60 s ± 1 s`** total inactivity from last valid input (`SLEEP_TIMEOUT_MS = 60000`) enters `POWER_SLEEP` (`B2`/`B3`).
 - **`POWER_SLEEP`**: Enters `RP2040` `ROSC` dormant mode (`low_power_dormant_until_gpio_pin_state`) with OLED off (`B3`), ADC/I²C/timers stopped, and RAM preserved. Active-low `GP15` press wakes the MCU, debounces `20 ms`, restores clocks/peripherals via `wake_restore_peripherals()`, consumes the wake press, and redraws the paused screen once.
 - **`Mechanical OFF`**: `SPST` switch disconnects `3×AA` upstream of `VSYS` (`< 1.00 mA`). Switching `ON` performs a clean cold boot.
-
-![Pixel Eater Hierarchical State Machine](figures/pixel_eater_state_machine_diagram.png)
-*(Vector source: [`figures/pixel_eater_state_machine_diagram.svg`](figures/pixel_eater_state_machine_diagram.svg))*
 
 ### Build Variants (`B0`–`B3`) & CMake Flags
 
@@ -279,21 +274,17 @@ Full workbench checklists are also documented in [`testing_guide.md`](testing_gu
    python3 scripts/capture_csv.py single --out data/exp_c/droop_trace.csv --duration 0 --wait-power-on --keep-comments
    ```
 
-### Step 6: Regenerate Analysis Summary & Figures
+### Step 6: Regenerate Analysis & Figures
 ```zsh
-# Quantitative analysis + 4 results figures -> analysis_report.md & figures/
+# Quantitative analysis + 4 results figures -> figures/
 python3 scripts/analyze_data.py
-
-# Hardware pinout & state-machine diagrams -> figures/
-python3 scripts/generate_pinout_diagram.py
-python3 scripts/generate_state_machine_diagram.py
 ```
 
 ---
 
 ## Verified Results and Demonstration Checklist
 
-### Summary of Quantitative Results (`analysis_report.md`)
+### Summary of Quantitative Results
 
 | Metric | `B0` (Ref) | `B1` (Display) | `B2` (CPU Sleep) | `B3` (Combined) | Target / Acceptance |
 |---|---:|---:|---:|---:|---|
@@ -307,7 +298,7 @@ python3 scripts/generate_state_machine_diagram.py
 | **Exp C Max Latency (`B3`)** | — | — | — | Wake: **`57.71 ms`** (`57.33 ms` mean)<br>Input: **`52.35 ms`** (`33.31 ms` mean) | Wake `<= 500 ms` & Input `<= 100 ms` → **PASS** |
 | **Min Observed `V_bus`** | — | — | — | `4.217 V` (Exp B min); `4.557–4.693 V` (droop trace) | `> 2.4 V` above `1.80 V` `RP2040` min |
 
-Full per-run tables, steady-state trimming audits, break-even sleep analysis (`T_BE <= 218 ms`), and all four plots are in [`analysis_report.md`](analysis_report.md).
+Full per-run tables, steady-state trimming audits, and break-even sleep analysis (`T_BE <= 218 ms`) can be regenerated with [`scripts/analyze_data.py`](scripts/analyze_data.py), and all four plots are in [`figures/`](figures/).
 
 ### Demonstration Build & Verification Checklist
 
