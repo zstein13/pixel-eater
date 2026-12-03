@@ -2,6 +2,7 @@
 *.d
 .DS_Store
 .vscode
+__pycache__
 # Object files
 *.o
 *.ko

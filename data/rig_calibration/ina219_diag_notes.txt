@@ -1,0 +1,155 @@
+# SEN0291 (INA219) Diagnostic & Calibration Notes
+Date: 2026-12-02
+Sketch: arduino/ina219_diag/ina219_diag.ino (115200 baud)
+
+## 1. Rig Configuration
+- Host / Logger MCU: Seeeduino V4.3 (ATmega328P, 5V power/logic, USB /dev/cu.usbserial-10)
+- Power Sensor: DFRobot Gravity I2C Digital Wattmeter (SEN0291 / INA219)
+- Series Power Wiring: 3xAA Battery (+) -> Switch -> SEN0291 IN+ | SEN0291 IN- -> Pico Pin 39 (VSYS)
+- Ground Wiring: Battery (-) -> Pico Pin 3 (GND) -> SEN0291 GND (shared with Seeeduino GND)
+- Detected INA219 I2C Address: 0x45
+- Physical Shunt Marking: R010 (0.010 ohm) — verified on board; updated sketches from 0.100f -> 0.010f
+- Bus Voltage Range (BRNG): 16V
+- Shunt Gain Range (PGA): +/-40 mV (10 uV / 1.0 mA resolution on 0.010 ohm shunt)
+- ADC Averaging: 12-bit x 8 samples (zero jitter in Idle and Sleep; no higher averaging needed)
+- Logger Rate (wattmeter_logger.ino): 20 Hz (50 ms sample period)
+
+## 2. Post-Fix Calibration Capture Summary (R_shunt = 0.010 ohm, Pico B3)
+Captured 1 Hz transition across Off -> Active -> Idle (50 s window) -> Sleep:
+
+- Off (n=11):
+  - bus_mV: 75.55 mV mean (73.0 - 77.0 mV)
+  - shunt_drop_mV: -0.010 mV
+  - I_shunt: -1.00 mA (1 LSB negative offset; matches I_lib = -1.0 mA)
+  - P_calc: -0.08 mW (-0.08 to -0.07 mW)
+- Active (n=27):
+  - bus_mV: 4599.22 mV mean (4581.0 - 4621.0 mV)
+  - shunt_drop_mV: 0.240 mV mean (0.200 - 0.280 mV; negligible measurement drop)
+  - I_shunt: 23.96 mA mean (20.00 - 28.00 mA; matches I_lib = 20.0 - 28.0 mA)
+  - P_calc: 110.20 mW mean (92.34 - 128.94 mW)
+- Idle — OLED OFF + 40 ms light sleep (n=50, 50 s dwell before Sleep):
+  - bus_mV: 4656.76 mV mean (4653.0 - 4657.0 mV)
+  - shunt_drop_mV: 0.070 mV (steady)
+  - I_shunt: 7.00 mA (0 jitter across 50 samples; matches I_lib = 7.0 mA)
+  - P_calc: 32.60 mW mean (32.57 - 32.60 mW)
+- Sleep — OLED OFF + RP2040 dormant (n=6):
+  - bus_mV: 4681.00 mV (steady)
+  - shunt_drop_mV: 0.010 mV (steady)
+  - I_shunt: 1.00 mA (0 jitter across 6 samples; matches I_lib = 1.0 mA)
+  - P_calc: 4.68 mW (steady)
+
+Notes:
+- bus_mV in Off (73-77 mV) is well below wattmeter_logger.ino POWER_OFF_THRESHOLD_MV (500.0 mV) and POWER_ON_THRESHOLD_MV (1500.0 mV).
+- Keeping CURRENT_ZERO_OFFSET_MA = 0.00f by default (Idle and Sleep are positive and steady at 7.00 mA and 1.00 mA; adjust only if a series DMM check indicates a fixed offset).
+
+## 3. Remaining Optional / Hardware Inventory Checks
+- [x] Verified R010 (0.010 ohm) shunt resistor marking and updated sketches
+- [x] Active load shunt_drop_mV (0.240 mV mean, 0.280 mV max)
+- [x] B3 Sleep noise floor (steady 1.00 mA / 4.68 mW, zero jitter at 12-bit x 8 avg)
+- [x] Physical SEN0291 A0/A1 DIP switch position (`A0 = ON/1`, `A1 = ON/1` on `KE` switch under factory amber tape → `0x45`)
+- [ ] Optional series DMM comparison (B0 Active): DMM = ___ mA vs I_shunt = ___ mA (SHUNT_SCALE = ___)
+- [x] Joystick pins: match code (`JOYSTICK_X_PIN = GP27` / Pin 32, `JOYSTICK_Y_PIN = GP26` / Pin 31, `PAUSE_BUTTON_PIN = GP15` / Pin 20; `GP16` SW wired)
+- [x] OLED display: `SSD1306` (`128x64`) on `I2C0` (`GP4` SDA / Pin 6, `GP5` SCL / Pin 7; address auto-scanned by `scan_i2c()`)
+- [ ] 3xAA open-circuit battery voltage = ___ V (dormant load measured at 4.681 V) and OLED I2C address = ___ (0x3C or 0x3D)
+
+## 4. Raw Captured Diagnostic Output (Post-Fix R_shunt=0.010 ohm)
+SEN0291 (INA219) Diagnostic & Calibration Check
+=== I2C Bus Scan (0x03..0x77) ===
+  Found device at 0x45  <-- INA219 candidate
+=================================
+Initialized INA219 at 0x45 | R_shunt=0.010 ohm | PGA=+/-40mV | BRNG=16V | ADC=12bit x8 avg
+Columns: bus_mV | shunt_drop_mV | shunt_current_mA | lib_current_mA | calc_power_mW
+bus=77.0 mV | shunt_drop=-0.010 mV | I_shunt=-1.00 mA | I_lib=-1.0 mA | P_calc=-0.08 mW
+bus=77.0 mV | shunt_drop=-0.010 mV | I_shunt=-1.00 mA | I_lib=-1.0 mA | P_calc=-0.08 mW
+bus=77.0 mV | shunt_drop=-0.010 mV | I_shunt=-1.00 mA | I_lib=-1.0 mA | P_calc=-0.08 mW
+bus=77.0 mV | shunt_drop=-0.010 mV | I_shunt=-1.00 mA | I_lib=-1.0 mA | P_calc=-0.08 mW
+bus=73.0 mV | shunt_drop=-0.010 mV | I_shunt=-1.00 mA | I_lib=-1.0 mA | P_calc=-0.07 mW
+bus=77.0 mV | shunt_drop=-0.010 mV | I_shunt=-1.00 mA | I_lib=-1.0 mA | P_calc=-0.08 mW
+bus=73.0 mV | shunt_drop=-0.010 mV | I_shunt=-1.00 mA | I_lib=-1.0 mA | P_calc=-0.07 mW
+bus=73.0 mV | shunt_drop=-0.010 mV | I_shunt=-1.00 mA | I_lib=-1.0 mA | P_calc=-0.07 mW
+bus=77.0 mV | shunt_drop=-0.010 mV | I_shunt=-1.00 mA | I_lib=-1.0 mA | P_calc=-0.08 mW
+bus=77.0 mV | shunt_drop=-0.010 mV | I_shunt=-1.00 mA | I_lib=-1.0 mA | P_calc=-0.08 mW
+bus=73.0 mV | shunt_drop=-0.010 mV | I_shunt=-1.00 mA | I_lib=-1.0 mA | P_calc=-0.07 mW
+bus=4621.0 mV | shunt_drop=0.200 mV | I_shunt=20.00 mA | I_lib=20.0 mA | P_calc=92.42 mW
+bus=4609.0 mV | shunt_drop=0.220 mV | I_shunt=22.00 mA | I_lib=22.0 mA | P_calc=101.40 mW
+bus=4617.0 mV | shunt_drop=0.250 mV | I_shunt=25.00 mA | I_lib=25.0 mA | P_calc=115.43 mW
+bus=4613.0 mV | shunt_drop=0.250 mV | I_shunt=25.00 mA | I_lib=25.0 mA | P_calc=115.33 mW
+bus=4601.0 mV | shunt_drop=0.210 mV | I_shunt=21.00 mA | I_lib=21.0 mA | P_calc=96.62 mW
+bus=4617.0 mV | shunt_drop=0.200 mV | I_shunt=20.00 mA | I_lib=20.0 mA | P_calc=92.34 mW
+bus=4605.0 mV | shunt_drop=0.280 mV | I_shunt=28.00 mA | I_lib=28.0 mA | P_calc=128.94 mW
+bus=4593.0 mV | shunt_drop=0.230 mV | I_shunt=23.00 mA | I_lib=23.0 mA | P_calc=105.64 mW
+bus=4601.0 mV | shunt_drop=0.220 mV | I_shunt=22.00 mA | I_lib=24.0 mA | P_calc=101.22 mW
+bus=4601.0 mV | shunt_drop=0.270 mV | I_shunt=27.00 mA | I_lib=27.0 mA | P_calc=124.23 mW
+bus=4597.0 mV | shunt_drop=0.240 mV | I_shunt=24.00 mA | I_lib=24.0 mA | P_calc=110.33 mW
+bus=4613.0 mV | shunt_drop=0.210 mV | I_shunt=21.00 mA | I_lib=21.0 mA | P_calc=96.87 mW
+bus=4601.0 mV | shunt_drop=0.280 mV | I_shunt=28.00 mA | I_lib=28.0 mA | P_calc=128.83 mW
+bus=4589.0 mV | shunt_drop=0.240 mV | I_shunt=24.00 mA | I_lib=24.0 mA | P_calc=110.14 mW
+bus=4593.0 mV | shunt_drop=0.210 mV | I_shunt=21.00 mA | I_lib=21.0 mA | P_calc=96.45 mW
+bus=4597.0 mV | shunt_drop=0.260 mV | I_shunt=26.00 mA | I_lib=26.0 mA | P_calc=119.52 mW
+bus=4593.0 mV | shunt_drop=0.240 mV | I_shunt=24.00 mA | I_lib=24.0 mA | P_calc=110.23 mW
+bus=4589.0 mV | shunt_drop=0.250 mV | I_shunt=25.00 mA | I_lib=25.0 mA | P_calc=114.72 mW
+bus=4597.0 mV | shunt_drop=0.260 mV | I_shunt=26.00 mA | I_lib=26.0 mA | P_calc=119.52 mW
+bus=4589.0 mV | shunt_drop=0.250 mV | I_shunt=25.00 mA | I_lib=25.0 mA | P_calc=114.72 mW
+bus=4589.0 mV | shunt_drop=0.240 mV | I_shunt=24.00 mA | I_lib=24.0 mA | P_calc=110.14 mW
+bus=4605.0 mV | shunt_drop=0.230 mV | I_shunt=23.00 mA | I_lib=23.0 mA | P_calc=105.91 mW
+bus=4593.0 mV | shunt_drop=0.280 mV | I_shunt=28.00 mA | I_lib=28.0 mA | P_calc=128.60 mW
+bus=4581.0 mV | shunt_drop=0.240 mV | I_shunt=24.00 mA | I_lib=24.0 mA | P_calc=109.94 mW
+bus=4597.0 mV | shunt_drop=0.210 mV | I_shunt=21.00 mA | I_lib=21.0 mA | P_calc=96.54 mW
+bus=4593.0 mV | shunt_drop=0.260 mV | I_shunt=26.00 mA | I_lib=26.0 mA | P_calc=119.42 mW
+bus=4585.0 mV | shunt_drop=0.240 mV | I_shunt=24.00 mA | I_lib=24.0 mA | P_calc=110.04 mW
+bus=4653.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.57 mW
+bus=4653.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.57 mW
+bus=4653.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.57 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4657.0 mV | shunt_drop=0.070 mV | I_shunt=7.00 mA | I_lib=7.0 mA | P_calc=32.60 mW
+bus=4681.0 mV | shunt_drop=0.010 mV | I_shunt=1.00 mA | I_lib=1.0 mA | P_calc=4.68 mW
+bus=4681.0 mV | shunt_drop=0.010 mV | I_shunt=1.00 mA | I_lib=1.0 mA | P_calc=4.68 mW
+bus=4681.0 mV | shunt_drop=0.010 mV | I_shunt=1.00 mA | I_lib=1.0 mA | P_calc=4.68 mW
+bus=4681.0 mV | shunt_drop=0.010 mV | I_shunt=1.00 mA | I_lib=1.0 mA | P_calc=4.68 mW
+bus=4681.0 mV | shunt_drop=0.010 mV | I_shunt=1.00 mA | I_lib=1.0 mA | P_calc=4.68 mW
+bus=4681.0 mV | shunt_drop=0.010 mV | I_shunt=1.00 mA | I_lib=1.0 mA | P_calc=4.68 mW
